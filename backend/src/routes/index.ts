@@ -14,6 +14,7 @@ import * as backtest from "./onboarding/backtest/route";
 import * as profile from "./onboarding/profile/route";
 import * as people from "./people/[id]/[action]/route";
 import * as receipts from "./receipts/[id]/[action]/route";
+import * as remote from "./remote/[action]/route";
 import * as rules from "./rules/route";
 import * as sample from "./sample/route";
 import * as settings from "./settings/[action]/route";
@@ -40,6 +41,7 @@ export const ROUTES: [string, Module][] = [
   ["/api/onboarding/profile", profile],
   ["/api/people/:id/:action", people],
   ["/api/receipts/:id/:action", receipts],
+  ["/api/remote/:action", remote],
   ["/api/rules", rules],
   ["/api/sample", sample],
   ["/api/settings/:action", settings],

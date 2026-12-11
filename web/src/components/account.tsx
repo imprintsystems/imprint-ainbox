@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { SIGNED_OUT, type Me } from "@/lib/api";
 import { ChangeLogin } from "./login-forms";
+import { PhoneAccess } from "./phone-access";
 
 interface Key {
   id: string;
@@ -48,10 +49,11 @@ export function Account({ me }: { me: Me }) {
       <Box title="Signed in">
         <div className="flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div data-login>{me.local ? "This computer" : me.login}</div>
-            <div className="truncate text-[12px] text-muted">{me.local ? "Runs in the Imprint app: keep it open to get your messages" : "This inbox runs on your own machine"}</div>
+            <div data-login>{me.phone ? "Your inbox, from your phone" : me.local ? "This computer" : me.login}</div>
+            <div className="truncate text-[12px] text-muted">{me.phone ? "It runs on your computer: keep the Imprint app open there" : me.local ? "Runs in the Imprint app: keep it open to get your messages" : "This inbox runs on your own machine"}</div>
           </div>
           {!me.local && <button onClick={() => void fetch("/auth/logout", { method: "POST" }).then(() => window.location.assign("/"))} className="text-[13px] text-muted hover:text-ink">Sign out</button>}
+          {me.phone && <button onClick={() => window.dispatchEvent(new Event("imprint:phone-signout"))} className="text-[13px] text-muted hover:text-ink">Sign out of this phone</button>}
         </div>
       </Box>
 
@@ -63,31 +65,39 @@ export function Account({ me }: { me: Me }) {
         </Box>
       )}
 
-      <Box title="Use Imprint from Claude Code">
-        <div className="px-4 py-3 text-[13px] text-muted">
-          Claude Code (or Codex) on your computer can read your inbox and prepare drafts here. It can't send: every draft waits for you in Imprint.
-          <div className="mt-2.5">
-            <button onClick={() => void addKey()} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground" data-new-key>New access key</button>
-          </div>
-          {error && <p className="mt-1.5 text-[12px] text-warn">{error}</p>}
-          {command && (
-            <div className="mt-3" data-key-command>
-              <p className="text-[12px]">Run this once in your terminal. The key is shown only now.</p>
-              <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-sunk px-3 py-2 font-mono text-[11px] text-ink">{command}</pre>
-              <button onClick={() => void navigator.clipboard?.writeText(command)} className="mt-1 text-[12px] text-faint hover:text-ink">Copy</button>
+      {me.local && !me.phone && (
+        <Box title="Your phone">
+          <PhoneAccess />
+        </Box>
+      )}
+
+      {!me.phone && (
+        <Box title="Use Imprint from Claude Code">
+          <div className="px-4 py-3 text-[13px] text-muted">
+            Claude Code (or Codex) on your computer can read your inbox and prepare drafts here. It can't send: every draft waits for you in Imprint.
+            <div className="mt-2.5">
+              <button onClick={() => void addKey()} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground" data-new-key>New access key</button>
             </div>
-          )}
-        </div>
-        {keys.map((k) => (
-          <div key={k.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]" data-key={k.id}>
-            <div className="min-w-0 flex-1">
-              <div>{k.name}</div>
-              <div className="text-[12px] text-faint">Made {new Date(k.createdAt).toLocaleDateString()} · {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleString()}` : "not used yet"}</div>
-            </div>
-            <button onClick={() => void revoke(k.id)} className="text-[12px] text-faint hover:text-ink">Turn off</button>
+            {error && <p className="mt-1.5 text-[12px] text-warn">{error}</p>}
+            {command && (
+              <div className="mt-3" data-key-command>
+                <p className="text-[12px]">Run this once in your terminal. The key is shown only now.</p>
+                <pre className="mt-1 overflow-x-auto whitespace-pre-wrap break-all rounded-lg bg-sunk px-3 py-2 font-mono text-[11px] text-ink">{command}</pre>
+                <button onClick={() => void navigator.clipboard?.writeText(command)} className="mt-1 text-[12px] text-faint hover:text-ink">Copy</button>
+              </div>
+            )}
           </div>
-        ))}
-      </Box>
+          {keys.map((k) => (
+            <div key={k.id} className="flex items-center gap-3 px-4 py-2.5 text-[13px]" data-key={k.id}>
+              <div className="min-w-0 flex-1">
+                <div>{k.name}</div>
+                <div className="text-[12px] text-faint">Made {new Date(k.createdAt).toLocaleDateString()} · {k.lastUsedAt ? `last used ${new Date(k.lastUsedAt).toLocaleString()}` : "not used yet"}</div>
+              </div>
+              <button onClick={() => void revoke(k.id)} className="text-[12px] text-faint hover:text-ink">Turn off</button>
+            </div>
+          ))}
+        </Box>
+      )}
 
       <Box title="Your data">
         <div className="px-4 py-3 text-[13px] text-muted">

@@ -52,7 +52,9 @@ Or build the image yourself from this repository: `docker build -t ghcr.io/impri
 
 ## Or on your computer, no server
 
-The desktop app ([desktop/](desktop/)) runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server"). Reaching it from your phone is coming.
+The desktop app ([desktop/](desktop/)) runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server").
+
+**From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose an **inbox password**. Then open inbox.imprintsystems.ai on the phone, sign in, type the inbox password once. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
 
 ## What's inside
 
@@ -113,6 +115,7 @@ pnpm --filter @ainbox/web dev       # web app on :5180, talking to that backend
 - `web/` is the app (React, Vite, Tailwind). See [web/README.md](web/README.md).
 - `boot/` does the first-start setup and runs the four programs.
 - `desktop/` is the desktop app (Tauri). See [desktop/README.md](desktop/README.md).
+- `remote/` is the phone's end-to-end encryption. See [remote/README.md](remote/README.md).
 
 ## License
 

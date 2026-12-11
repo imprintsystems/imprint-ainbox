@@ -23,6 +23,7 @@
       button:disabled { opacity: .4; cursor: default; }
       .row { display: flex; align-items: center; gap: 10px; margin-top: 14px; font-size: 13px; color: var(--faint); }
       .switch { width: 30px; height: 18px; border-radius: 9px; background: var(--sunk); border: 1px solid var(--line); flex: none; }
+      .note { color: var(--faint); font-size: 12px; margin: 12px 0 0; }
       .error { color: var(--warn); font-size: 13px; margin: 8px 0 0; min-height: 1em; }
       .status { color: var(--muted); text-align: center; }
       .bar { margin: 20px auto 0; width: 160px; height: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
@@ -48,7 +49,7 @@
           <h2>Run it on this computer</h2>
           <p>No server needed. Imprint works in the background while this app is open: keep it running to get your messages.</p>
           <button id="here">Run it here</button>
-          <div class="row" title="Coming soon"><span class="switch"></span><span>Reach it from your phone (coming soon)</span></div>
+          <p class="note">You can also reach it from your phone: turn it on later in Memory → Account → Your phone.</p>
           <p class="error" id="here-error"></p>
         </div>
       </section>

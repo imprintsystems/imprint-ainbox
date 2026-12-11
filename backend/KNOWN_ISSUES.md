@@ -12,6 +12,15 @@
 
 Found while moving the engine out of `imprint-inbox` (2026-12-09). Small fixes were made on the way (listed last); the rest is here because it is a bigger change or needs a real account.
 
+## Phone access through the relay (2026-12-11)
+
+- **Verified on this machine** (`imprint-ainbox-frontend/test/e2e.ts`: Postgres, the accounts and relay service, the website, this backend in the desktop app's mode, headless browsers, development sign-in): linking the computer from the browser, one computer per account, a weak password refused, the inbox password set, a wrong password refused on the phone, the phone opening the inbox and changing it, the relay's frames unreadable, the phone remembering its key, "sign every phone out", computer off and back. Protocol unit tests in `remote/`.
+- **Not verified**: real Google sign-in, a real phone (iOS Safari, Android Chrome: WebCrypto-free JS crypto and Argon2 WASM should work, not tried), the deployed services, long sessions (reconnects after sleep), large answers (each answer is one frame, up to 16 MB).
+- **Needs a security review** before real users (the construction is in `remote/src/index.ts`).
+- **From the phone**, connecting Gmail with Google sign-in and connecting Slack don't work (they redirect through Google/Slack, which can't pass through the tunnel); the Claude Code keys are managed on the computer only.
+- **The phone's key** stays in the website's localStorage after the password: anyone who can run code on the website (or who holds the unlocked phone) can use it. "Sign every phone out" makes a new key.
+- **The relay** has no rate limits on traffic yet.
+
 ## Desktop app (2026-12-11)
 
 - **Verified on Linux** (`desktop/test/e2e.ts`, the real app under a virtual display): first launch "run it here" starts everything, the window opens the inbox with its launch token, no cookie → 401, another Host → 403, a killed background is cleaned up and started again, the app going away stops everything, the next launch goes straight to the inbox, "my server" shows the server's inbox. The chooser page looked at in a browser.

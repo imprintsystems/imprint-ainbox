@@ -34,6 +34,8 @@ export interface Me {
   mustChange: boolean;
   /** The desktop app's own inbox on this computer: no login, nothing to change. */
   local?: boolean;
+  /** Opened from the phone, through the relay (the website sets it): no settings of the computer here. */
+  phone?: boolean;
 }
 
 export async function getMe(): Promise<Me | null> {

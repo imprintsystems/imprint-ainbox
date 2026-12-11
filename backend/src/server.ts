@@ -21,6 +21,7 @@ import { CHECK_EVERY_MS, syncGmail } from "@/mail/sync";
 import { slackConnected, syncSlack } from "@/integrations/slack";
 import { resortOpen } from "@/integrations/pipeline";
 import { handleMcp } from "@/mcp/server";
+import { startRemote } from "@/remote/remote";
 import { matrixStatus, syncForever } from "@/matrix/client";
 import { ROUTES, type Handler } from "@/routes/index";
 
@@ -321,6 +322,12 @@ async function main() {
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
   await app.listen({ port, host: process.env.HOST ?? "0.0.0.0" });
+  // Desktop app: the phone's calls (through the relay, decrypted in remote.ts) are answered like its window's.
+  if (appToken)
+    startRemote(async (method, url, headers, body) => {
+      const r = await app.inject({ method: method as "GET", url, headers: { ...headers, host: `127.0.0.1:${port}`, cookie: `ainbox_session=${appToken}` }, payload: body });
+      return { status: r.statusCode, headers: Object.fromEntries(Object.entries(r.headers).map(([k, v]) => [k, String(v)])), body: r.rawPayload };
+    });
 }
 
 if (process.argv[1]?.endsWith("server.ts") || process.argv[1]?.endsWith("server.js")) void main().catch((e: Error) => {

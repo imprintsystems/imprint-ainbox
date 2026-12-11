@@ -3,6 +3,7 @@ packages:
   - web
   - boot
   - desktop
+  - remote
 onlyBuiltDependencies:
   - esbuild
 injectWorkspacePackages: true
