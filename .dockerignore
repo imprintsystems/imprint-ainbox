@@ -4,3 +4,7 @@
 **/.env
 **/.env.local
 .git
+desktop/src-tauri/target
+desktop/src-tauri/runtime
+desktop/src-tauri/gen
+desktop/.cache

@@ -19,6 +19,12 @@ Found while moving the engine out of `imprint-inbox` (2026-12-09). Small fixes w
 - **Size**: the runtime is ~320 MB unpacked (Tuwunel 146 MB, Node 127 MB, bridges 56 MB).
 - **Test mode is on at first** (nothing is sent), switched in the tray; switching restarts the background (a few seconds).
 - **Windows**: not built (Tuwunel and the bridges have no Windows builds here either).
+- **Fresh clone**: the root `pnpm test` fails in desktop (`resource path runtime doesn't exist`) until `node desktop/scripts/runtime.ts` has run once.
+- **No auto-update**: the app has no Tauri updater; a new bridge or inbox version reaches desktop users only when they install a new package.
+
+## Updating the bridges (2026-12-12)
+
+Versions are pinned in three places, kept in step by hand: the three digests in `Dockerfile` (server image and Linux desktop), `BRIDGE_TAG` in `desktop/scripts/runtime.ts` (macOS bridges), `TUWUNEL_TAG` in `.github/workflows/desktop.yml` (macOS Tuwunel). The Dockerfile digests don't say which version they are. dock.mau.dev drops old digests (it already happened once), so a build from an old commit can stop working: mirroring the three images to our own registry would avoid it. Configs survive updates (made from the bridge's own example once, our values set again on every start); the bridges migrate their SQLite forward on start, so back up `/data` before updating (no going back). Check with `pnpm e2e`, then a real account.
 
 ## Mail over IMAP and SMTP (2026-12-11)
 
