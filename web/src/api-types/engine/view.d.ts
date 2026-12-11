@@ -98,6 +98,10 @@ export declare function snapshot(store: Store): {
                 };
             };
             email: string;
+            name: string;
+            provider: "gmail" | "imap";
+            server: string;
+            auth: "password" | "google";
             expired: boolean;
             error?: string;
             lastSyncAt?: number;
@@ -109,6 +113,7 @@ export declare function snapshot(store: Store): {
             canLabel: boolean;
         }[];
         configured: boolean;
+        googleSignIn: boolean;
         connected: boolean;
         email: string;
         lastSyncAt: number | undefined;

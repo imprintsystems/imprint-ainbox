@@ -15,8 +15,8 @@ import { runTimers, settleHandoffs } from "@/engine/executor";
 import { failInterruptedSends } from "@/engine/sending";
 import { dropEchoedSends } from "@/engine/stitcher";
 import { splitAcrossApps } from "@/engine/apps";
-import { gmailConnected } from "@/integrations/gmail";
-import { CHECK_EVERY_MS, syncGmail } from "@/integrations/gmail-sync";
+import { gmailConnected } from "@/mail/accounts";
+import { CHECK_EVERY_MS, syncGmail } from "@/mail/sync";
 import { slackConnected, syncSlack } from "@/integrations/slack";
 import { resortOpen } from "@/integrations/pipeline";
 import { handleMcp } from "@/mcp/server";
@@ -206,7 +206,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
 
 const startedAt = Date.now();
 
-/** Slack, timers and bridge logins once a minute (each sync throttles itself); Gmail every 10 s. */
+/** Slack, timers and bridge logins once a minute (each sync throttles itself); mail every 10 s (and at once when the server says new mail came). */
 function backgroundLoops(signal: AbortSignal) {
   const tick = async () => {
     const store = db();
@@ -220,7 +220,7 @@ function backgroundLoops(signal: AbortSignal) {
     }
   };
   const t = setInterval(tick, 60_000);
-  // Gmail checks for changes every CHECK_EVERY_MS (history.list: cheap when nothing changed).
+  // Mailboxes: a quick check every CHECK_EVERY_MS; new mail also arrives at once through IDLE (mail/sync.ts).
   let mailBusy = false;
   const mail = async () => {
     if (mailBusy || !gmailConnected()) return;
@@ -230,7 +230,7 @@ function backgroundLoops(signal: AbortSignal) {
       await syncGmail(store);
       saveStore(store);
     } catch (e) {
-      log(store, "guard_block", `Gmail sync failed: ${(e as Error).message}`);
+      log(store, "guard_block", `Mail sync failed: ${(e as Error).message}`);
     } finally {
       mailBusy = false;
     }

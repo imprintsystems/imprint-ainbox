@@ -3,8 +3,8 @@ import { db } from "@/db/store";
 import { daemonUrl } from "@/integrations/imprint";
 import { runTimers, settleHandoffs } from "@/engine/executor";
 import { snapshot } from "@/engine/view";
-import { gmailConnected } from "@/integrations/gmail";
-import { syncGmail } from "@/integrations/gmail-sync";
+import { gmailConnected } from "@/mail/accounts";
+import { syncGmail } from "@/mail/sync";
 import { slackConnected, syncSlack } from "@/integrations/slack";
 
 // WhatsApp and LinkedIn arrive continuously through the Matrix sync loop (server.ts); Gmail and Slack

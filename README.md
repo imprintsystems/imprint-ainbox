@@ -20,7 +20,7 @@ inbox.example.org {
 }
 ```
 
-Then set `PUBLIC_URL=https://inbox.example.org` (needed for Gmail and Slack sign-in). All settings are in [.env.example](.env.example): `docker run --env-file .env ...`.
+Then set `PUBLIC_URL=https://inbox.example.org` (needed for Slack sign-in and the optional Google sign-in). All settings are in [.env.example](.env.example): `docker run --env-file .env ...`.
 
 **Sending is off by default** (`DRY_RUN=true`): replies stay in Imprint so you can see what it would do. Start with `-e DRY_RUN=false` when you trust it.
 
@@ -36,6 +36,17 @@ One container, four programs, started and watched by `boot`:
 | backend | the inbox engine, the web app, `/mcp` | 0.0.0.0:8080 |
 
 Everything is stored in `/data`: chats, drafts, what Imprint learned, your sign-ins to each app, model settings. Back up that folder to keep it; delete it to start over. A heavy account (hundreds of WhatsApp chats) uses about 650 MiB of memory once running, 2+ GiB during the first import, and about 1 GB of disk, plus your mail.
+
+## Mail
+
+Memory → Connected → **Add a mail account**, like Thunderbird: your address and password. Imprint looks up the server settings (your provider's own settings file, then Thunderbird's public database with only your domain, then your domain's mail server, then a guess) and logs in over IMAP and SMTP before saving anything. You can always type the settings yourself.
+
+- **Gmail** needs an [app password](https://myaccount.google.com/apppasswords) (2-Step Verification on), not your normal password. Or, if you set up your own Google OAuth client (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), "Sign in with Google".
+- Everything is read: Gmail's All Mail, or every folder but Trash, Spam and Drafts elsewhere. The last 14 days become conversations; older mail is imported in the background (text only) for "Show earlier mail", Newsletters and learned labels.
+- New mail arrives within seconds (the server tells Imprint).
+- Replies are saved in the account's Drafts, so you see them in your other mail apps. **Send** waits 5 seconds (Undo), then goes out over SMTP from that account, with a copy in Sent.
+- Learned labels work on Gmail only for now, written back as Gmail labels.
+- Outlook / Microsoft 365 isn't supported yet (it needs Microsoft sign-in).
 
 ## Models
 

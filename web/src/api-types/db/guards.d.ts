@@ -8,12 +8,34 @@ export declare class Gate2Error extends Error {
 export declare const OUTWARD_KINDS: ArtifactKind[];
 export declare const GRADUATABLE_KINDS: ArtifactKind[];
 export declare function isDryRun(): boolean;
+export type MailAction = {
+    kind: "save-draft";
+    account: string;
+} | {
+    kind: "delete-draft";
+    account: string;
+    draftId: string;
+} | {
+    kind: "send";
+    account: string;
+    draftId: string;
+} | {
+    kind: "copy-to-sent";
+    account: string;
+    draftId: string;
+} | {
+    kind: "label";
+    account: string;
+    labels: string[];
+};
 /**
- * Every call to a Gmail mailbox. Reading and saving drafts are free. Sending is drafts.send of a draft
- * the owner pressed Send on, once its undo window is over (engine/sending.ts marks it "sending"), with
- * DRY_RUN off. Nothing else can send: no messages.send, no MCP path, no send without a press.
+ * Every write to a mailbox (IMAP) and every send (SMTP). Saving a draft is free. Deleting a draft only
+ * for Imprint's own drafts. Sending only the draft the owner pressed Send on, once its Undo window is
+ * over (engine/sending.ts marks it "sending"), with DRY_RUN off, and its copy to Sent then. Labels:
+ * only the owner's own labels (Label_…), never Inbox, Unread, Spam or Trash, so nothing is archived,
+ * marked read or deleted. Nothing else: no send without a press, no MCP path, no moving or deleting mail.
  */
-export declare function assertGmailRequest(store: Store, method: string, path: string, body?: unknown): void;
+export declare function assertMailAction(store: Store, a: MailAction): void;
 export declare function assertSlackRequest(store: Store, method: string): void;
 /**
  * Every call the backend makes to the inbox's Matrix server. Reading, accepting the bridges'

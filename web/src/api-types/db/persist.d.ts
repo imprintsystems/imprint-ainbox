@@ -2,8 +2,6 @@ import { DatabaseSync } from "node:sqlite";
 import type { Store } from "@/engine/types";
 export declare function dataDir(): string;
 export declare function dbPath(): string;
-/** Where the single Gmail sign-in lived before several accounts: read once and migrated (gmail-db.ts). */
-export declare function gmailTokenPath(): string;
 /** Off in tests (no DATA_DIR) and with IMPRINT_PERSIST=false. */
 export declare function persistEnabled(): boolean;
 export declare function sqlite(): DatabaseSync;

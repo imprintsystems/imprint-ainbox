@@ -1,6 +1,6 @@
 // Gmail labels on mail in the app: the owner's own, and Imprint's (marked "auto"). Tap a chip to
-// remove it, "+ Label" to add one; both are corrections the labeller learns from. Shown in the app only
-// (writing them to Gmail is a later step). On a phone the picker is a bottom sheet.
+// remove it, "+ Label" to add one; both are corrections the labeller learns from. Shown in the app
+// (also written to Gmail). On a phone the picker is a bottom sheet.
 //
 // Below: Imprint's own labels on a whole chat (inbox v1): the chips and the menu that puts labels on a
 // chat (L), creates and renames them.

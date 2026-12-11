@@ -1,27 +1,44 @@
-// Gmail in real tables of backend.db (not in the engine's one JSON value): the connected accounts
-// with their refresh tokens, each account's sync position, and every imported message as stripped
-// text. The engine store only gets the last 14 days; older mail stays here, on disk.
-import { existsSync, readFileSync, rmSync } from "node:fs";
-import { gmailTokenPath, sqlite } from "./persist";
+// Mail in real tables of backend.db (not in the engine's one JSON value): the connected mailboxes with
+// their server settings and password (or Google sign-in), each mailbox's folders and how far they are
+// read, where each message is (folder + UID), and every message as stripped text. The engine store
+// only gets the last 14 days; older mail stays here, on disk.
+// The names still say "gmail" (gmail_messages, the gmail channel): every mailbox goes through here.
+import { sqlite } from "./persist";
+import type { Tls } from "@/mail/autoconfig";
 
-export interface GmailAccountRow {
+export interface ServerRow {
+  host: string;
+  port: number;
+  tls: Tls;
+}
+
+export interface MailAccount {
   email: string;
-  refreshToken: string;
+  /** The name on mail sent from this account. */
+  name: string;
+  /** gmail: labels, threads and categories over IMAP (X-GM-EXT-1). */
+  provider: "gmail" | "imap";
+  /** password: the account's password or app password. google: a Google sign-in (refresh token). */
+  auth: "password" | "google";
+  username: string;
+  /** The password, or Google's refresh token. Stored unencrypted, like the rest of the data folder. */
+  secret: string;
+  imap: ServerRow;
+  smtp: ServerRow;
   connectedAt: number;
-  /** Gmail's change checkpoint: history.list starts here. */
-  historyId?: string;
-  /** Deep import: next messages.list page (newest first); "" once done. */
-  importPage?: string;
-  importDone: boolean;
-  imported: number;
-  /** messagesTotal from Gmail's profile, for progress. */
-  total?: number;
+  /** Google sign-in: the permissions granted. */
+  scopes?: string;
   lastSyncAt?: number;
   error?: string;
+  /** The server refused the password or sign-in: the owner has to enter it again. */
   expired: boolean;
-  /** Permissions Google granted at the last connect (space-separated). Older rows: unknown. */
-  scopes?: string;
+  importDone: boolean;
+  imported: number;
+  /** Messages in the folders read, for progress. */
+  total?: number;
 }
+/** The name used before mailboxes other than Gmail. */
+export type GmailAccountRow = MailAccount;
 
 export interface StoredMessage {
   account: string;
@@ -37,18 +54,20 @@ export interface StoredMessage {
   snippet: string;
   text: string;
   messageId?: string;
+  /** The References and In-Reply-To Message-IDs, for replies on the same thread. */
+  refs?: string;
   /** Why it is not a conversation ("Mailing list", "Promotions", ...), null for real mail. */
   bulk: string | null;
 }
 
-/** The tables need DATA_DIR; without it (unit tests of other parts) there is no Gmail at all. */
+/** The tables need DATA_DIR; without it (unit tests of other parts) there is no mail at all. */
 export const gmailDbAvailable = () => !!process.env.DATA_DIR;
 
 let ready: object | null = null;
 /** listAccounts() is asked for on every chat row of /api/state: kept in memory, dropped on every write. */
-let cached: GmailAccountRow[] | null = null;
+let cached: MailAccount[] | null = null;
 
-/** The database with the Gmail tables created (db/labels-db.ts uses it too). */
+/** The database with the mail tables created (db/labels-db.ts uses it too). */
 export function gmailDb() {
   return db();
 }
@@ -57,20 +76,28 @@ function db() {
   const d = sqlite();
   if (ready !== d) {
     d.exec(`
-      CREATE TABLE IF NOT EXISTS gmail_accounts (
-        email TEXT PRIMARY KEY, refresh_token TEXT NOT NULL, connected_at INTEGER NOT NULL);
-      CREATE TABLE IF NOT EXISTS gmail_sync (
-        account TEXT PRIMARY KEY REFERENCES gmail_accounts(email) ON DELETE CASCADE,
-        history_id TEXT, import_page TEXT, import_done INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0,
-        total INTEGER, last_sync_at INTEGER, error TEXT, expired INTEGER NOT NULL DEFAULT 0);
+      CREATE TABLE IF NOT EXISTS mail_accounts (
+        email TEXT PRIMARY KEY, name TEXT NOT NULL, provider TEXT NOT NULL, auth TEXT NOT NULL, username TEXT NOT NULL, secret TEXT NOT NULL,
+        imap_host TEXT NOT NULL, imap_port INTEGER NOT NULL, imap_tls TEXT NOT NULL,
+        smtp_host TEXT NOT NULL, smtp_port INTEGER NOT NULL, smtp_tls TEXT NOT NULL,
+        connected_at INTEGER NOT NULL, scopes TEXT, last_sync_at INTEGER, error TEXT, expired INTEGER NOT NULL DEFAULT 0,
+        import_done INTEGER NOT NULL DEFAULT 0, imported INTEGER NOT NULL DEFAULT 0, total INTEGER);
+      CREATE TABLE IF NOT EXISTS mail_folders (
+        account TEXT NOT NULL REFERENCES mail_accounts(email) ON DELETE CASCADE, path TEXT NOT NULL, special TEXT,
+        uid_validity TEXT, uid_next INTEGER, modseq TEXT, import_low INTEGER, import_done INTEGER NOT NULL DEFAULT 0, messages INTEGER,
+        PRIMARY KEY (account, path));
+      CREATE TABLE IF NOT EXISTS mail_locations (
+        account TEXT NOT NULL, path TEXT NOT NULL, uid INTEGER NOT NULL, id TEXT NOT NULL, PRIMARY KEY (account, path, uid));
+      CREATE INDEX IF NOT EXISTS mail_locations_id ON mail_locations (account, id);
       CREATE TABLE IF NOT EXISTS gmail_messages (
         account TEXT NOT NULL, id TEXT NOT NULL, thread_id TEXT NOT NULL, at INTEGER NOT NULL,
         from_addr TEXT NOT NULL, from_name TEXT, to_addrs TEXT NOT NULL, cc_addrs TEXT NOT NULL,
         subject TEXT NOT NULL, labels TEXT NOT NULL, snippet TEXT NOT NULL, text TEXT NOT NULL,
-        message_id TEXT, bulk TEXT, PRIMARY KEY (account, id));
+        message_id TEXT, refs TEXT, bulk TEXT, PRIMARY KEY (account, id));
       CREATE INDEX IF NOT EXISTS gmail_messages_thread ON gmail_messages (account, thread_id);
       CREATE INDEX IF NOT EXISTS gmail_messages_at ON gmail_messages (account, at);
       CREATE INDEX IF NOT EXISTS gmail_messages_from ON gmail_messages (account, from_addr, at);
+      CREATE INDEX IF NOT EXISTS gmail_messages_msgid ON gmail_messages (account, message_id);
       CREATE TABLE IF NOT EXISTS gmail_labels (account TEXT NOT NULL, id TEXT NOT NULL, name TEXT NOT NULL, PRIMARY KEY (account, id));
       CREATE TABLE IF NOT EXISTS gmail_embeddings (account TEXT NOT NULL, id TEXT NOT NULL, vec BLOB NOT NULL, PRIMARY KEY (account, id));
       CREATE TABLE IF NOT EXISTS label_models (
@@ -93,77 +120,72 @@ function db() {
         state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, written_at INTEGER,
         PRIMARY KEY (account, id, label_id));
     `);
-    if (!(d.prepare("PRAGMA table_info(gmail_accounts)").all() as { name: string }[]).some((c) => c.name === "scopes")) d.exec("ALTER TABLE gmail_accounts ADD COLUMN scopes TEXT");
     d.exec("PRAGMA foreign_keys = ON");
     ready = d;
-    migrateTokenFile();
   }
   return d;
 }
 
-/** The single-account gmail.json of before becomes the first row, then the file is removed. */
-export function migrateTokenFile() {
-  const file = gmailTokenPath();
-  if (!existsSync(file)) return;
-  try {
-    const old = JSON.parse(readFileSync(file, "utf8")) as { refreshToken?: string; email?: string; connectedAt?: number };
-    if (old.refreshToken && old.email) upsertAccount(old.email, old.refreshToken, old.connectedAt ?? Date.now());
-    rmSync(file, { force: true });
-  } catch {
-    // Unreadable: leave it; the person connects again.
-  }
-}
+type AccountSql = {
+  email: string; name: string; provider: string; auth: string; username: string; secret: string;
+  imap_host: string; imap_port: number; imap_tls: string; smtp_host: string; smtp_port: number; smtp_tls: string;
+  connected_at: number; scopes: string | null; last_sync_at: number | null; error: string | null; expired: number;
+  import_done: number; imported: number; total: number | null;
+};
 
-type AccountSql = { email: string; refresh_token: string; connected_at: number; scopes: string | null; history_id: string | null; import_page: string | null; import_done: number | null; imported: number | null; total: number | null; last_sync_at: number | null; error: string | null; expired: number | null };
-
-const toAccount = (r: AccountSql): GmailAccountRow => ({
+const toAccount = (r: AccountSql): MailAccount => ({
   email: r.email,
-  refreshToken: r.refresh_token,
+  name: r.name,
+  provider: r.provider === "gmail" ? "gmail" : "imap",
+  auth: r.auth === "google" ? "google" : "password",
+  username: r.username,
+  secret: r.secret,
+  imap: { host: r.imap_host, port: r.imap_port, tls: r.imap_tls as Tls },
+  smtp: { host: r.smtp_host, port: r.smtp_port, tls: r.smtp_tls as Tls },
   connectedAt: r.connected_at,
-  historyId: r.history_id ?? undefined,
-  importPage: r.import_page ?? undefined,
-  importDone: !!r.import_done,
-  imported: r.imported ?? 0,
-  total: r.total ?? undefined,
+  scopes: r.scopes ?? undefined,
   lastSyncAt: r.last_sync_at ?? undefined,
   error: r.error ?? undefined,
   expired: !!r.expired,
-  scopes: r.scopes ?? undefined,
+  importDone: !!r.import_done,
+  imported: r.imported,
+  total: r.total ?? undefined,
 });
 
-export function listAccounts(): GmailAccountRow[] {
+export function listAccounts(): MailAccount[] {
   if (!gmailDbAvailable()) return [];
   if (cached && ready === sqlite()) return cached;
-  return (cached = (db().prepare("SELECT a.*, s.* FROM gmail_accounts a LEFT JOIN gmail_sync s ON s.account = a.email ORDER BY a.connected_at").all() as AccountSql[]).map(toAccount));
+  return (cached = (db().prepare("SELECT * FROM mail_accounts ORDER BY connected_at").all() as AccountSql[]).map(toAccount));
 }
 
-export function getAccount(email: string): GmailAccountRow | null {
+export function getAccount(email: string): MailAccount | null {
   if (!gmailDbAvailable()) return null;
-  const hit = cached && ready === sqlite() ? cached.find((a) => a.email === email) : undefined;
-  if (hit) return hit;
-  const r = db().prepare("SELECT a.*, s.* FROM gmail_accounts a LEFT JOIN gmail_sync s ON s.account = a.email WHERE a.email = ?").get(email) as AccountSql | undefined;
-  return r ? toAccount(r) : null;
+  return listAccounts().find((a) => a.email === email) ?? null;
 }
 
-/** Connecting an account again keeps its sync position and imported mail, with the new token. */
-export function upsertAccount(email: string, refreshToken: string, connectedAt = Date.now(), scopes?: string) {
+/** Connecting an account again keeps its folders and imported mail, with the new settings and password. */
+export function upsertAccount(a: Pick<MailAccount, "email" | "name" | "provider" | "auth" | "username" | "secret" | "imap" | "smtp"> & { scopes?: string; connectedAt?: number }) {
   cached = null;
-  const d = db();
-  d.prepare("INSERT INTO gmail_accounts (email, refresh_token, connected_at, scopes) VALUES (?, ?, ?, ?) ON CONFLICT(email) DO UPDATE SET refresh_token = excluded.refresh_token, scopes = coalesce(excluded.scopes, gmail_accounts.scopes)").run(email, refreshToken, connectedAt, scopes ?? null);
-  d.prepare("INSERT INTO gmail_sync (account) VALUES (?) ON CONFLICT(account) DO UPDATE SET expired = 0, error = NULL").run(email);
+  db()
+    .prepare(
+      `INSERT INTO mail_accounts (email, name, provider, auth, username, secret, imap_host, imap_port, imap_tls, smtp_host, smtp_port, smtp_tls, connected_at, scopes)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(email) DO UPDATE SET name = excluded.name, provider = excluded.provider, auth = excluded.auth, username = excluded.username, secret = excluded.secret,
+         imap_host = excluded.imap_host, imap_port = excluded.imap_port, imap_tls = excluded.imap_tls, smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port, smtp_tls = excluded.smtp_tls,
+         scopes = coalesce(excluded.scopes, mail_accounts.scopes), expired = 0, error = NULL`,
+    )
+    .run(a.email, a.name, a.provider, a.auth, a.username, a.secret, a.imap.host, a.imap.port, a.imap.tls, a.smtp.host, a.smtp.port, a.smtp.tls, a.connectedAt ?? Date.now(), a.scopes ?? null);
 }
 
 export function removeAccount(email: string) {
   cached = null;
   const d = db();
-  for (const t of ["gmail_labels", "gmail_embeddings", "label_models", "label_auto", "label_overrides", "label_teach", "label_state", "label_writes"]) d.prepare(`DELETE FROM ${t} WHERE account = ?`).run(email);
-  d.prepare("DELETE FROM gmail_messages WHERE account = ?").run(email);
-  d.prepare("DELETE FROM gmail_sync WHERE account = ?").run(email);
-  d.prepare("DELETE FROM gmail_accounts WHERE email = ?").run(email);
+  for (const t of ["gmail_labels", "gmail_embeddings", "label_models", "label_auto", "label_overrides", "label_teach", "label_state", "label_writes", "gmail_messages", "mail_locations", "mail_folders"]) d.prepare(`DELETE FROM ${t} WHERE account = ?`).run(email);
+  d.prepare("DELETE FROM mail_accounts WHERE email = ?").run(email);
 }
 
-type SyncPatch = Partial<Pick<GmailAccountRow, "historyId" | "importPage" | "importDone" | "imported" | "total" | "lastSyncAt" | "error" | "expired">>;
-const SYNC_COLUMNS: Record<keyof SyncPatch, string> = { historyId: "history_id", importPage: "import_page", importDone: "import_done", imported: "imported", total: "total", lastSyncAt: "last_sync_at", error: "error", expired: "expired" };
+type SyncPatch = Partial<Pick<MailAccount, "importDone" | "imported" | "total" | "lastSyncAt" | "error" | "expired" | "secret">>;
+const SYNC_COLUMNS: Record<keyof SyncPatch, string> = { importDone: "import_done", imported: "imported", total: "total", lastSyncAt: "last_sync_at", error: "error", expired: "expired", secret: "secret" };
 
 export function updateSync(email: string, patch: SyncPatch) {
   const keys = (Object.keys(patch) as (keyof SyncPatch)[]).filter((k) => k in SYNC_COLUMNS);
@@ -173,20 +195,121 @@ export function updateSync(email: string, patch: SyncPatch) {
     const v = patch[k];
     return typeof v === "boolean" ? Number(v) : (v ?? null);
   });
-  db().prepare(`UPDATE gmail_sync SET ${keys.map((k) => `${SYNC_COLUMNS[k]} = ?`).join(", ")} WHERE account = ?`).run(...values, email);
+  db().prepare(`UPDATE mail_accounts SET ${keys.map((k) => `${SYNC_COLUMNS[k]} = ?`).join(", ")} WHERE email = ?`).run(...values, email);
+}
+
+// ---- folders and where each message is
+
+export interface FolderRow {
+  account: string;
+  path: string;
+  special?: string;
+  uidValidity?: string;
+  /** The next UID to read: everything below it has been read once. */
+  uidNext?: number;
+  modseq?: string;
+  /** Deep import: every UID from here up is imported; null before it starts. */
+  importLow?: number;
+  importDone: boolean;
+  messages?: number;
+}
+
+type FolderSql = { account: string; path: string; special: string | null; uid_validity: string | null; uid_next: number | null; modseq: string | null; import_low: number | null; import_done: number; messages: number | null };
+const toFolder = (r: FolderSql): FolderRow => ({ account: r.account, path: r.path, special: r.special ?? undefined, uidValidity: r.uid_validity ?? undefined, uidNext: r.uid_next ?? undefined, modseq: r.modseq ?? undefined, importLow: r.import_low ?? undefined, importDone: !!r.import_done, messages: r.messages ?? undefined });
+
+export function folders(account: string): FolderRow[] {
+  return (db().prepare("SELECT * FROM mail_folders WHERE account = ? ORDER BY path").all(account) as FolderSql[]).map(toFolder);
+}
+
+export function saveFolder(f: FolderRow) {
+  db()
+    .prepare(
+      `INSERT INTO mail_folders (account, path, special, uid_validity, uid_next, modseq, import_low, import_done, messages) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(account, path) DO UPDATE SET special = excluded.special, uid_validity = excluded.uid_validity, uid_next = excluded.uid_next, modseq = excluded.modseq,
+         import_low = excluded.import_low, import_done = excluded.import_done, messages = excluded.messages`,
+    )
+    .run(f.account, f.path, f.special ?? null, f.uidValidity ?? null, f.uidNext ?? null, f.modseq ?? null, f.importLow ?? null, Number(f.importDone), f.messages ?? null);
+}
+
+/** A folder that is gone, or whose UIDs no longer mean the same (UIDVALIDITY changed): forget where its messages were. */
+export function forgetFolder(account: string, path: string, dropRow = true) {
+  const d = db();
+  const ids = (d.prepare("SELECT id FROM mail_locations WHERE account = ? AND path = ?").all(account, path) as { id: string }[]).map((r) => r.id);
+  d.prepare("DELETE FROM mail_locations WHERE account = ? AND path = ?").run(account, path);
+  if (dropRow) d.prepare("DELETE FROM mail_folders WHERE account = ? AND path = ?").run(account, path);
+  dropUnplaced(account, ids);
+}
+
+export function saveLocations(account: string, path: string, rows: { uid: number; id: string }[]) {
+  if (!rows.length) return;
+  const put = db().prepare("INSERT OR REPLACE INTO mail_locations (account, path, uid, id) VALUES (?, ?, ?, ?)");
+  for (const r of rows) put.run(account, path, r.uid, r.id);
+}
+
+/** UIDs of this folder already read. */
+export function knownUids(account: string, path: string, uids: number[]): Set<number> {
+  if (!uids.length) return new Set();
+  const out = new Set<number>();
+  for (let i = 0; i < uids.length; i += 500) {
+    const part = uids.slice(i, i + 500);
+    for (const r of db().prepare(`SELECT uid FROM mail_locations WHERE account = ? AND path = ? AND uid IN (${part.map(() => "?").join(",")})`).all(account, path, ...part) as { uid: number }[]) out.add(r.uid);
+  }
+  return out;
+}
+
+export function locationsIn(account: string, path: string): { uid: number; id: string }[] {
+  return db().prepare("SELECT uid, id FROM mail_locations WHERE account = ? AND path = ?").all(account, path) as { uid: number; id: string }[];
+}
+
+export function locationsOf(account: string, id: string): { path: string; uid: number }[] {
+  return db().prepare("SELECT path, uid FROM mail_locations WHERE account = ? AND id = ?").all(account, id) as { path: string; uid: number }[];
+}
+
+/** Messages removed from a folder; a message left in no folder is deleted. Returns the ids deleted. */
+export function removeLocations(account: string, path: string, uids: number[]): string[] {
+  const d = db();
+  const ids: string[] = [];
+  const get = d.prepare("SELECT id FROM mail_locations WHERE account = ? AND path = ? AND uid = ?");
+  const del = d.prepare("DELETE FROM mail_locations WHERE account = ? AND path = ? AND uid = ?");
+  for (const uid of uids) {
+    const r = get.get(account, path, uid) as { id: string } | undefined;
+    if (r) ids.push(r.id);
+    del.run(account, path, uid);
+  }
+  return dropUnplaced(account, ids);
+}
+
+function dropUnplaced(account: string, ids: string[]): string[] {
+  const d = db();
+  const left = d.prepare("SELECT 1 FROM mail_locations WHERE account = ? AND id = ? LIMIT 1");
+  const gone = [...new Set(ids)].filter((id) => !left.get(account, id));
+  for (const id of gone) deleteMessage(account, id);
+  return gone;
+}
+
+/** The thread of a stored message with one of these Message-IDs (a reply joins the thread it answers). */
+export function threadOfMessageIds(account: string, messageIds: string[]): string | undefined {
+  if (!messageIds.length) return undefined;
+  const r = db().prepare(`SELECT thread_id FROM gmail_messages WHERE account = ? AND message_id IN (${messageIds.map(() => "?").join(",")}) LIMIT 1`).get(account, ...messageIds) as { thread_id: string } | undefined;
+  return r?.thread_id;
+}
+
+export function labelsOf(account: string, id: string): string[] | undefined {
+  const r = db().prepare("SELECT labels FROM gmail_messages WHERE account = ? AND id = ?").get(account, id) as { labels: string } | undefined;
+  return r ? (JSON.parse(r.labels) as string[]) : undefined;
 }
 
 export function saveMessages(rows: StoredMessage[]) {
   if (!rows.length) return 0;
   const d = db();
-  const put = d.prepare(`INSERT INTO gmail_messages (account, id, thread_id, at, from_addr, from_name, to_addrs, cc_addrs, subject, labels, snippet, text, message_id, bulk)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(account, id) DO UPDATE SET labels = excluded.labels, thread_id = excluded.thread_id`);
+  const put = d.prepare(`INSERT INTO gmail_messages (account, id, thread_id, at, from_addr, from_name, to_addrs, cc_addrs, subject, labels, snippet, text, message_id, refs, bulk)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account, id) DO UPDATE SET labels = excluded.labels, thread_id = excluded.thread_id, bulk = excluded.bulk`);
   let added = 0;
   d.exec("BEGIN");
   try {
     for (const m of rows) {
-      const r = put.run(m.account, m.id, m.threadId, m.at, m.from, m.fromName ?? null, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, JSON.stringify(m.labels), m.snippet, m.text, m.messageId ?? null, m.bulk);
+      const r = put.run(m.account, m.id, m.threadId, m.at, m.from, m.fromName ?? null, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, JSON.stringify(m.labels), m.snippet, m.text, m.messageId ?? null, m.refs ?? null, m.bulk);
       added += Number(r.changes);
     }
     d.exec("COMMIT");
@@ -204,9 +327,9 @@ export function knownIds(account: string, ids: string[]): Set<string> {
   return new Set(rows.map((r) => r.id));
 }
 
-/** Tests: start every account's sync and import from scratch (accounts and tokens stay). */
+/** Tests: start every account's sync and import from scratch (accounts and passwords stay). */
 export function resetSyncForTests() {
-  db().exec("DELETE FROM gmail_messages; DELETE FROM gmail_embeddings; DELETE FROM label_models; DELETE FROM label_auto; DELETE FROM label_overrides; DELETE FROM label_teach; DELETE FROM label_state; DELETE FROM gmail_labels; UPDATE gmail_sync SET history_id = NULL, import_page = NULL, import_done = 0, imported = 0, error = NULL, expired = 0");
+  db().exec("DELETE FROM gmail_messages; DELETE FROM mail_locations; DELETE FROM mail_folders; DELETE FROM gmail_embeddings; DELETE FROM label_models; DELETE FROM label_auto; DELETE FROM label_overrides; DELETE FROM label_teach; DELETE FROM label_state; DELETE FROM gmail_labels; UPDATE mail_accounts SET import_done = 0, imported = 0, error = NULL, expired = 0");
   cached = null;
 }
 
@@ -222,7 +345,7 @@ export function countMessages(account: string): number {
   return (db().prepare("SELECT COUNT(*) AS n FROM gmail_messages WHERE account = ?").get(account) as { n: number }).n;
 }
 
-export type MessageSql = { account: string; id: string; thread_id: string; at: number; from_addr: string; from_name: string | null; to_addrs: string; cc_addrs: string; subject: string; labels: string; snippet: string; text: string; message_id: string | null; bulk: string | null };
+export type MessageSql = { account: string; id: string; thread_id: string; at: number; from_addr: string; from_name: string | null; to_addrs: string; cc_addrs: string; subject: string; labels: string; snippet: string; text: string; message_id: string | null; refs: string | null; bulk: string | null };
 
 export const toStoredRow = (r: MessageSql): StoredMessage => ({
   account: r.account,
@@ -238,26 +361,12 @@ export const toStoredRow = (r: MessageSql): StoredMessage => ({
   snippet: r.snippet,
   text: r.text,
   messageId: r.message_id ?? undefined,
+  refs: r.refs ?? undefined,
   bulk: r.bulk,
 });
 
 export function threadMessages(account: string, threadId: string): StoredMessage[] {
-  return (db().prepare("SELECT * FROM gmail_messages WHERE account = ? AND thread_id = ? ORDER BY at").all(account, threadId) as MessageSql[]).map((r) => ({
-    account: r.account,
-    id: r.id,
-    threadId: r.thread_id,
-    at: r.at,
-    from: r.from_addr,
-    fromName: r.from_name ?? undefined,
-    to: JSON.parse(r.to_addrs) as string[],
-    cc: JSON.parse(r.cc_addrs) as string[],
-    subject: r.subject,
-    labels: JSON.parse(r.labels) as string[],
-    snippet: r.snippet,
-    text: r.text,
-    messageId: r.message_id ?? undefined,
-    bulk: r.bulk,
-  }));
+  return (db().prepare("SELECT * FROM gmail_messages WHERE account = ? AND thread_id = ? ORDER BY at").all(account, threadId) as MessageSql[]).map(toStoredRow);
 }
 
 // ---- reading the imported mail (Newsletters box, earlier mail in a conversation) ----
@@ -336,4 +445,9 @@ export function earlierMail(account: string, addresses: string[], own: string[],
     )
     .all(account, before, ...addresses, ...addresses, ...addresses, limit) as MessageSql[];
   return rows.map(toItem(new Set(own)));
+}
+
+/** For tests: every stored message of one account. */
+export function messagesInAccountForTests(account: string): StoredMessage[] {
+  return (db().prepare("SELECT * FROM gmail_messages WHERE account = ? ORDER BY at").all(account) as MessageSql[]).map(toStoredRow);
 }

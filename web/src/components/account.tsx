@@ -89,7 +89,7 @@ export function Account({ me }: { me: Me }) {
 
       <Box title="Your data">
         <div className="px-4 py-3 text-[13px] text-muted">
-          Everything (chats, drafts, what Imprint learned, your sign-ins to WhatsApp, LinkedIn, Gmail and Slack) stays in this inbox's data folder on your machine. Back up that folder to keep it; delete it to start over.
+          Everything (chats, drafts, what Imprint learned, your sign-ins to WhatsApp, LinkedIn, your mailboxes and Slack) stays in this inbox's data folder on your machine. Back up that folder to keep it; delete it to start over.
         </div>
       </Box>
     </div>

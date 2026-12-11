@@ -5,72 +5,70 @@ import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const dir = mkdtempSync(join(tmpdir(), "imprint-label-writes-"));
 process.env.DATA_DIR = dir;
-process.env.GOOGLE_CLIENT_ID = "client-1";
-process.env.GOOGLE_CLIENT_SECRET = "secret-1";
-process.env.IMPRINT_GOOGLE_MOCK = "http://google.test";
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 
-// Fake Google: tokens, and messages.modify that answers per message (404 for gone mail, 429 when told to).
+// Fake IMAP label writer (mail/labels.ts): records each write; `answer` says what the server did.
 const calls: { path: string; body: unknown }[] = [];
-let answer: (id: string) => number = () => 200;
-vi.stubGlobal(
-  "fetch",
-  vi.fn(async (input: string | URL, init?: RequestInit) => {
-    const u = new URL(String(input));
-    if (u.pathname === "/token") return new Response(JSON.stringify({ access_token: "at", expires_in: 3600 }), { status: 200 });
-    const m = u.pathname.match(/\/gmail\/v1\/users\/me\/messages\/([^/]+)\/modify$/);
-    if (m && init?.method === "POST") {
-      calls.push({ path: m[1], body: JSON.parse(String(init.body)) });
-      const status = answer(m[1]);
-      return new Response(JSON.stringify(status === 200 ? { id: m[1] } : { error: { code: status, errors: [{ reason: status === 429 ? "rateLimitExceeded" : "notFound" }] } }), { status });
-    }
-    return new Response(JSON.stringify({ error: "unexpected" }), { status: 500 });
-  }),
-);
+let answer: (id: string) => "written" | "gone" | "error" = () => "written";
+vi.mock("@/mail/labels", () => ({
+  labelName: (l: string) => l.replace(/^Label_/, ""),
+  gmailLabelNames: async () => [],
+  labelWriter: async (_store: unknown, account: string) => {
+    const gdb = await import("@/db/gmail-db");
+    if (gdb.getAccount(account)?.provider !== "gmail") return null;
+    return {
+      async write(id: string, labelId: string, present: boolean) {
+        const r = answer(id);
+        if (r === "error") throw new Error("NO [THROTTLED]");
+        calls.push({ path: id, body: present ? { addLabelIds: [labelId] } : { removeLabelIds: [labelId] } });
+        return r;
+      },
+      async close() {},
+    };
+  },
+}));
 
 const gdb = await import("@/db/gmail-db");
 const ldb = await import("@/db/labels-db");
 const L = await import("./labeller");
 const { flushLabelWrites } = await import("./writer");
-const { assertGmailRequest } = await import("@/db/guards");
-const { gmailStatus } = await import("@/integrations/gmail");
+const { assertMailAction } = await import("@/db/guards");
+const { gmailStatus } = await import("@/mail/accounts");
 const { liveStore } = await import("@/db/store");
 
 const ACC = "erik@lund.example";
 const NOPE = "perso@gmail.com";
-const MODIFY = "https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.compose https://www.googleapis.com/auth/gmail.modify";
+const server = (host: string) => ({ host, port: 993, tls: "ssl" as const });
+const account = (email: string, provider: "gmail" | "imap") => gdb.upsertAccount({ email, name: "Erik", provider, auth: "password", username: email, secret: "pw", imap: server("imap.x"), smtp: server("smtp.x") });
 const store = liveStore();
 const msg = (account: string, id: string, labels: string[]) => ({ account, id, threadId: `t${id}`, at: Date.now(), from: "a@x.io", to: [account], cc: [], subject: id, labels, snippet: "", text: id, bulk: null });
 
 beforeEach(() => {
   gdb.resetSyncForTests();
   for (const a of gdb.listAccounts()) gdb.removeAccount(a.email);
-  gdb.upsertAccount(ACC, "rt-1", Date.now(), MODIFY);
-  gdb.upsertAccount(NOPE, "rt-2");
+  account(ACC, "gmail");
+  account(NOPE, "imap");
   for (const a of [ACC, NOPE]) ldb.setLabelNames(a, [{ id: "Label_inv", name: "Invoices" }, { id: "Label_trip", name: "Trips" }]);
   gdb.saveMessages([msg(ACC, "m1", ["INBOX"]), msg(ACC, "m2", ["INBOX", "Label_trip"]), msg(ACC, "gone", ["INBOX"]), msg(NOPE, "p1", ["INBOX"])]);
   calls.length = 0;
-  answer = () => 200;
+  answer = () => "written";
 });
 
-describe("the guard: only the owner's own labels, one message at a time", () => {
-  const ok = (body: unknown) => () => assertGmailRequest(store, "POST", "users/me/messages/m1/modify", body);
-  it("allows adding or removing Label_… ids", () => {
-    expect(ok({ addLabelIds: ["Label_inv"] })).not.toThrow();
-    expect(ok({ removeLabelIds: ["Label_123_x"] })).not.toThrow();
+describe("the guard: only the owner's own labels", () => {
+  const ok = (labels: string[]) => () => assertMailAction(store, { kind: "label", account: ACC, labels });
+  it("allows the owner's labels (Label_…)", () => {
+    expect(ok(["Label_inv"])).not.toThrow();
+    expect(ok(["Label_Clients/2026 deals"])).not.toThrow();
   });
   it.each([
-    ["system labels (archive, mark read, delete, spam)", { removeLabelIds: ["INBOX"] }],
-    ["unread", { addLabelIds: ["UNREAD"] }],
-    ["trash", { addLabelIds: ["TRASH"] }],
-    ["nothing to change", {}],
-    ["other fields", { addLabelIds: ["Label_inv"], ids: ["m1", "m2"] }],
-  ])("blocks %s", (_n, body) => {
-    expect(ok(body)).toThrow(/approval/);
-  });
-  it("blocks batch changes and other paths", () => {
-    expect(() => assertGmailRequest(store, "POST", "users/me/messages/batchModify", { addLabelIds: ["Label_inv"] })).toThrow();
-    expect(() => assertGmailRequest(store, "POST", "users/me/messages/m1/trash", {})).toThrow();
+    ["Inbox (archiving)", ["INBOX"]],
+    ["Gmail's system labels", ["\\Inbox"]],
+    ["unread", ["UNREAD"]],
+    ["trash", ["TRASH"]],
+    ["nothing to change", []],
+    ["a mix", ["Label_inv", "SPAM"]],
+  ])("blocks %s", (_n, labels) => {
+    expect(ok(labels)).toThrow(/approval/);
   });
 });
 
@@ -87,7 +85,7 @@ describe("writing labels to Gmail", () => {
     expect(gmailStatus().accounts.map((a) => [a.email, a.canLabel])).toEqual([[ACC, true], [NOPE, false]]);
   });
 
-  it("an account without the permission keeps its labels in the app (nothing sent to Google)", async () => {
+  it("a mailbox that isn't Gmail keeps its labels in the app (nothing written)", async () => {
     ldb.addAuto(NOPE, "p1", "Label_inv", 0.9, "model");
     expect(await flushLabelWrites(store, NOPE)).toBe(0);
     expect(calls).toEqual([]);
@@ -101,19 +99,19 @@ describe("writing labels to Gmail", () => {
     expect(calls).toEqual([{ path: "m1", body: { removeLabelIds: ["Label_inv"] } }]);
   });
 
-  it("gone mail is dropped; 'slow down' keeps it for the next check", async () => {
+  it("gone mail is dropped; a refused write stays for the next check", async () => {
     ldb.addAuto(ACC, "gone", "Label_inv", 0.9, "model");
-    answer = (id) => (id === "gone" ? 404 : 200);
+    answer = (id) => (id === "gone" ? "gone" : "written");
     await flushLabelWrites(store, ACC);
     expect(ldb.writeCounts(ACC)).toEqual({ pending: 0, failed: 0, written: 0 });
     ldb.addAuto(ACC, "m1", "Label_inv", 0.9, "model");
-    answer = () => 429;
+    answer = () => "error";
     await flushLabelWrites(store, ACC);
     expect(ldb.writeCounts(ACC).pending).toBe(1);
   });
 });
 
-describe("Gmail's change history after a write", () => {
+describe("Gmail's changes after a write", () => {
   it("Imprint's own write coming back is not a correction", async () => {
     ldb.addAuto(ACC, "m1", "Label_inv", 0.9, "model");
     await flushLabelWrites(store, ACC);

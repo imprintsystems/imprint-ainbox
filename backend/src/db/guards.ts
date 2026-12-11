@@ -32,36 +32,40 @@ export function isDryRun(): boolean {
   return process.env.DRY_RUN !== "false";
 }
 
-const GMAIL_MODIFY = /^users\/me\/messages\/[A-Za-z0-9_-]+\/modify$/;
-const GMAIL_DRAFT = /^users\/me\/drafts\/[A-Za-z0-9_-]+$/;
+export type MailAction =
+  | { kind: "save-draft"; account: string }
+  | { kind: "delete-draft"; account: string; draftId: string }
+  | { kind: "send"; account: string; draftId: string }
+  | { kind: "copy-to-sent"; account: string; draftId: string }
+  | { kind: "label"; account: string; labels: string[] };
 
 /**
- * Every call to a Gmail mailbox. Reading and saving drafts are free. Sending is drafts.send of a draft
- * the owner pressed Send on, once its undo window is over (engine/sending.ts marks it "sending"), with
- * DRY_RUN off. Nothing else can send: no messages.send, no MCP path, no send without a press.
+ * Every write to a mailbox (IMAP) and every send (SMTP). Saving a draft is free. Deleting a draft only
+ * for Imprint's own drafts. Sending only the draft the owner pressed Send on, once its Undo window is
+ * over (engine/sending.ts marks it "sending"), with DRY_RUN off, and its copy to Sent then. Labels:
+ * only the owner's own labels (Label_…), never Inbox, Unread, Spam or Trash, so nothing is archived,
+ * marked read or deleted. Nothing else: no send without a press, no MCP path, no moving or deleting mail.
  */
-export function assertGmailRequest(store: Store, method: string, path: string, body?: unknown) {
-  if (method === "GET") return;
-  if (method === "POST" && path === "users/me/drafts/send") {
-    const draftId = (body as { id?: unknown } | undefined)?.id;
-    const due = store.gmailSends?.some((s) => s.state === "sending" && s.draftId === draftId && s.sendAt <= Date.now());
+export function assertMailAction(store: Store, a: MailAction) {
+  if (a.kind === "save-draft") return;
+  if (a.kind === "delete-draft") {
+    const ours = Object.values(store.gmailThreads ?? {}).some((t) => t.draftId === a.draftId) || store.gmailSends?.some((s) => s.draftId === a.draftId);
+    if (ours) return;
+    log(store, "guard_block", `Mail: deleting draft ${a.draftId} blocked, it isn't one Imprint saved`);
+    throw new Gate2Error("reply_email");
+  }
+  if (a.kind === "send" || a.kind === "copy-to-sent") {
+    const due = store.gmailSends?.some((s) => s.state === "sending" && s.account === a.account && s.draftId === a.draftId && s.sendAt <= Date.now());
     if (due && !isDryRun()) return;
-    log(store, "guard_block", `Gmail: send of draft ${String(draftId)} blocked${isDryRun() ? " while DRY_RUN is on" : ", no Send press waiting for it"}`);
+    log(store, "guard_block", `Mail: send of draft ${a.draftId} blocked${isDryRun() ? " while DRY_RUN is on" : ", no Send press waiting for it"}`);
     throw new Gate2Error("reply_email");
   }
-  if (method === "POST" && path === "users/me/drafts") return;
-  // Labels on one message: only the owner's own labels (Label_…), never Inbox, Unread, Spam, Trash or other
-  // system labels, so this cannot archive, mark read or delete anything.
-  if (method === "POST" && GMAIL_MODIFY.test(path)) {
-    const b = (body ?? {}) as { addLabelIds?: unknown; removeLabelIds?: unknown };
-    const ids = [b.addLabelIds ?? [], b.removeLabelIds ?? []];
-    const keys = Object.keys(b);
-    if (ids.every(Array.isArray) && ids.flat().length > 0 && ids.flat().every((l) => typeof l === "string" && /^Label_[A-Za-z0-9_]+$/.test(l)) && keys.every((k) => k === "addLabelIds" || k === "removeLabelIds")) return;
-    log(store, "guard_block", `Gmail: label change on ${path} blocked, only the owner's own labels may change`);
+  if (a.kind === "label") {
+    if (a.labels.length > 0 && a.labels.every((l) => /^Label_.+/.test(l))) return;
+    log(store, "guard_block", `Mail: label change blocked, only the owner's own labels may change`);
     throw new Gate2Error("reply_email");
   }
-  if (method === "PUT" && GMAIL_DRAFT.test(path) && !path.endsWith("/send")) return;
-  log(store, "guard_block", `Gmail: ${method} ${path} blocked, Imprint only saves drafts`);
+  log(store, "guard_block", `Mail: ${(a as { kind: string }).kind} blocked`);
   throw new Gate2Error("reply_email");
 }
 
@@ -105,7 +109,7 @@ export function assertBridgeRequest(store: Store, method: string, path: string) 
 }
 
 export function assertGmailDraft(store: Store, artifact: Artifact, auth: Authorization | null) {
-  if (artifact.kind !== "reply_email") throw new Error(`${artifact.kind} can't go into Gmail Drafts`);
+  if (artifact.kind !== "reply_email") throw new Error(`${artifact.kind} can't go into your Drafts`);
   assertGate2(store, artifact, auth);
 }
 

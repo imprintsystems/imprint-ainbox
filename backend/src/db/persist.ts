@@ -1,6 +1,6 @@
 // The engine's state, saved to SQLite in DATA_DIR (was state.json in imprint-inbox).
 // The whole Store is still one JSON value: a normalized schema is in KNOWN_ISSUES.md.
-// Gmail accounts, their sync state and every imported message are real tables (db/gmail-db.ts);
+// Mailboxes, their folders and every imported message are real tables (db/gmail-db.ts);
 // the Slack sign-in stays a 0600 file next to the database.
 import { chmodSync, mkdirSync } from "node:fs";
 import { join } from "node:path";
@@ -17,11 +17,6 @@ export function dataDir(): string {
 
 export function dbPath(): string {
   return join(dataDir(), "backend.db");
-}
-
-/** Where the single Gmail sign-in lived before several accounts: read once and migrated (gmail-db.ts). */
-export function gmailTokenPath(): string {
-  return join(dataDir(), "gmail.json");
 }
 
 /** Off in tests (no DATA_DIR) and with IMPRINT_PERSIST=false. */

@@ -1,5 +1,5 @@
 import { now } from "@/db/store";
-import { gmailStatus } from "@/integrations/gmail";
+import { gmailStatus } from "@/mail/accounts";
 import { linkedPeople } from "./links";
 import { sendsView } from "./sending";
 import { labelStatus } from "@/labels/labeller";

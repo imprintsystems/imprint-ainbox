@@ -1,12 +1,13 @@
-// Gmail sending with Undo. Pressing Send has already saved the Gmail draft; here it is held for
-// SEND_DELAY_MS (the backend keeps the timer, the page shows it from sendAt), then sent with
-// drafts.send. Closing the page does not stop it. Undo before sendAt cancels it; a restart or a Gmail
-// error leaves it failed, and the mail stays in Gmail Drafts. Only the owner's Send press creates a
-// send (approve/sendOwn); the guard refuses drafts.send for anything else, MCP included.
+// Email sending with Undo. Pressing Send has already saved the draft in the mailbox's Drafts; here it
+// is held for SEND_DELAY_MS (the backend keeps the timer, the page shows it from sendAt), then sent
+// over SMTP (mail/drafts.ts). Closing the page does not stop it. Undo before sendAt cancels it; a
+// restart or a server error leaves it failed, and the mail stays in Drafts. Only the owner's Send
+// press creates a send (approve/sendOwn); the guard refuses a send for anything else, MCP included.
 import { isDryRun } from "@/db/guards";
 import { id, log } from "@/db/store";
 import { saveStore } from "@/db/persist";
-import { gmailApi, gmailThreadFor, threadKey } from "@/integrations/gmail";
+import { gmailThreadFor, threadKey } from "@/mail/accounts";
+import { sendDraft } from "@/mail/drafts";
 import type { Artifact, GmailSend, Loop, MessagePayload, Person, Store } from "./types";
 
 export const SEND_DELAY_MS = 5_000;
@@ -63,7 +64,7 @@ export function undoSend(store: Store, sendId: string): GmailSend {
   timers.delete(s.id);
   s.state = "cancelled";
   reopen(store, s);
-  log(store, "execute", `Undone: the email to ${s.to} was not sent (still in Gmail Drafts)`);
+  log(store, "execute", `Undone: the email to ${s.to} was not sent (still in your Drafts)`);
   saveStore(store);
   return s;
 }
@@ -78,14 +79,14 @@ async function fire(store: Store, sendId: string) {
   s.state = "sending";
   try {
     if (isDryRun()) throw new Error("Sending was turned off (DRY_RUN)");
-    await gmailApi(store, s.account, "POST", "users/me/drafts/send", { id: s.draftId });
+    await sendDraft(store, s.account, s.draftId, s.to);
     s.state = "sent";
     s.sentAt = Date.now();
     markSent(store, s);
     log(store, "execute", `Sent your email to ${s.to} from ${s.account}`);
   } catch (err) {
     s.state = "failed";
-    s.error = `Not sent: ${err instanceof Error ? err.message : String(err)}. It's still in your Gmail Drafts.`;
+    s.error = `Not sent: ${err instanceof Error ? err.message : String(err)}. It's still in your Drafts.`;
     reopen(store, s);
     log(store, "guard_block", `Email to ${s.to} not sent: ${s.error}`);
   }
@@ -97,7 +98,7 @@ export function failInterruptedSends(store: Store) {
   for (const s of store.gmailSends ?? [])
     if (s.state === "pending" || s.state === "sending") {
       s.state = "failed";
-      s.error = "Not sent: Imprint restarted before sending. It's still in your Gmail Drafts.";
+      s.error = "Not sent: Imprint restarted before sending. It's still in your Drafts.";
       reopen(store, s);
     }
 }

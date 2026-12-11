@@ -60,7 +60,7 @@ export function App({ me }: { me: Me }) {
     if (!loaded) return;
     const q = new URLSearchParams(window.location.search);
     const err = q.get("gmail_error") ?? q.get("slack_error");
-    if (q.get("gmail") === "connected") setToast({ text: "Gmail connected. Reading the last 14 days.", tone: "learned" });
+    if (q.get("gmail") === "connected") setToast({ text: "Mail connected. Reading the last 14 days.", tone: "learned" });
     else if (q.get("slack") === "connected") setToast({ text: "Slack connected. Reading your messages from the last 14 days.", tone: "learned" });
     else if (err) setToast({ text: err, tone: "error" });
     if (q.has("gmail") || q.has("slack") || err) window.history.replaceState(null, "", "/");

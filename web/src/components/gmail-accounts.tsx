@@ -1,9 +1,9 @@
-// Memory → Connected → Gmail: every connected account with its import progress, plus "Add another".
+// Memory → Connected → Email: every connected mailbox with its import progress, plus "Add another".
 // Rows wrap on a phone; buttons keep a thumb-sized target.
 import { useState } from "react";
 import type { Snapshot } from "@/engine/view";
 import { AppIcon } from "./icons";
-import { GmailConnect } from "./onboarding";
+import { AddMailAccount, MailConnect } from "./mail-connect";
 
 type Gmail = Snapshot["gmail"];
 
@@ -31,17 +31,17 @@ function importLine(a: Account): string {
   return `Importing your mail: ${a.import.imported.toLocaleString()}${total}`;
 }
 
-function labelsLine(l: Extract<Account["labels"], { on: true }>, canLabel: boolean): string {
+function labelsLine(l: Extract<Account["labels"], { on: true }>): string {
   if (l.error) return `Labels: ${l.error}`;
   if (!l.trainedAt) return "Labels: learning once your mail is imported";
   if (!l.labels) return "Labels: none of your own in Gmail yet, so nothing is labelled";
-  const where = canLabel ? "here and in Gmail" : "here only";
-  const waiting = canLabel && l.writes?.pending ? ` · ${l.writes.pending} going to Gmail` : "";
-  return `Labels: ${l.learned} of your ${l.labels} labels learned · new mail is labelled ${where}${waiting}`;
+  const waiting = l.writes?.pending ? ` · ${l.writes.pending} going to Gmail` : "";
+  return `Labels: ${l.learned} of your ${l.labels} labels learned · new mail is labelled here and in Gmail${waiting}`;
 }
 
-function AccountRow({ a }: { a: Account }) {
+function AccountRow({ a, gmail }: { a: Account; gmail: Gmail }) {
   const [confirm, setConfirm] = useState(false);
+  const [again, setAgain] = useState(false);
   const [busy, setBusy] = useState(false);
   const pct = a.import.total ? Math.min(100, Math.round((a.import.imported / a.import.total) * 100)) : null;
   const disconnect = async () => {
@@ -53,11 +53,22 @@ function AccountRow({ a }: { a: Account }) {
   return (
     <div className="mt-2.5 rounded-xl bg-sunk/60 px-3 py-2.5" data-gmail-account={a.email}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-        <div className="min-w-0 flex-1 truncate text-[13px] text-ink">{a.email}</div>
+        <div className="min-w-0 flex-1 truncate text-[13px] text-ink">
+          {a.email}
+          <span className="ml-1.5 text-[11px] text-faint">{a.server}</span>
+        </div>
         {a.expired ? (
-          <a href={`/api/gmail/connect?hint=${encodeURIComponent(a.email)}`} className="rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-ground">
-            Connect again
-          </a>
+          a.auth === "google" ? (
+            <a href={`/api/gmail/google?hint=${encodeURIComponent(a.email)}`} className="rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-ground">
+              Sign in again
+            </a>
+          ) : (
+            !again && (
+              <button onClick={() => setAgain(true)} className="rounded-full bg-ink px-3 py-1.5 text-[12px] font-medium text-ground" data-connect-again>
+                Enter the password again
+              </button>
+            )
+          )
         ) : confirm ? (
           <span className="flex items-center gap-2 text-[12px]">
             <span className="text-muted">Remove this account and its mail from Imprint?</span>
@@ -77,17 +88,9 @@ function AccountRow({ a }: { a: Account }) {
           </>
         )}
       </div>
+      {again && <MailConnect gmail={gmail} email={a.email} onDone={() => setAgain(false)} onCancel={() => setAgain(false)} />}
       {!a.expired && <div className="mt-1 text-[12px] text-muted">{importLine(a)}</div>}
-      {!a.expired && a.labels?.on && <div className="mt-0.5 text-[12px] text-muted" data-labels-status>{labelsLine(a.labels, a.canLabel)}</div>}
-      {!a.expired && !a.canLabel && (
-        <div className="mt-1 text-[12px] text-muted" data-allow-labels>
-          Labels stay in Imprint for this account.{" "}
-          <a href={`/api/gmail/connect?hint=${encodeURIComponent(a.email)}`} className="text-ink underline">
-            Allow labels in Gmail
-          </a>{" "}
-          (Google asks once more; tick every box).
-        </div>
-      )}
+      {!a.expired && a.canLabel && a.labels?.on && <div className="mt-0.5 text-[12px] text-muted" data-labels-status>{labelsLine(a.labels)}</div>}
       {!a.expired && !a.import.done && pct !== null && (
         <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-sunk" aria-label={`${pct}% imported`}>
           <div className="h-full rounded-full bg-ink/60" style={{ width: `${pct}%` }} />
@@ -111,9 +114,9 @@ export function GmailAccounts({ gmail }: { gmail: Gmail }) {
       <div className="flex items-center gap-3">
         <AppIcon app="gmail" size={18} />
         <div className="min-w-0 flex-1">
-          <div>Gmail</div>
+          <div>Email</div>
           <div className="text-[12px] text-muted">
-            {accounts.length ? "Checked every few seconds · replies wait in the Drafts of the account the mail came to" : "Reads your mail and keeps replies in your Gmail Drafts"}
+            {accounts.length ? "New mail arrives as it comes · replies wait in the Drafts of the account the mail came to" : "Gmail or any mailbox: reads your mail and keeps replies in your Drafts"}
           </div>
         </div>
         {accounts.length > 0 && (
@@ -124,15 +127,9 @@ export function GmailAccounts({ gmail }: { gmail: Gmail }) {
       </div>
       <div className="pl-[30px]">
         {accounts.map((a) => (
-          <AccountRow key={a.email} a={a} />
+          <AccountRow key={a.email} a={a} gmail={gmail} />
         ))}
-        {accounts.length > 0 && gmail.configured ? (
-          <a href="/api/gmail/connect" className="mt-2.5 inline-block rounded-full bg-sunk px-3.5 py-1.5 text-[13px] text-ink hover:bg-sunk/80">
-            Add another Gmail account
-          </a>
-        ) : (
-          <GmailConnect gmail={gmail} className="mt-2.5" />
-        )}
+        <AddMailAccount gmail={gmail} label={accounts.length ? "Add another mail account" : "Add a mail account"} className="mt-2.5" />
       </div>
     </div>
   );

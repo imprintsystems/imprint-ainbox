@@ -291,8 +291,8 @@ export function Conversation({
   const use = () => {
     if (!msg) return;
     if (msg.kind === "reply_email" && card.meta.inGmail) {
-      setNote("Saving to your Gmail Drafts…");
-      void actions.post("gmail-draft", { artifactId: msg.id, body: (current(msg) as MessagePayload).body }).then((res) => setNote(res?.error ? null : "Also in your Gmail Drafts. Press Send here, or send it from Gmail."));
+      setNote("Saving to your Drafts…");
+      void actions.post("gmail-draft", { artifactId: msg.id, body: (current(msg) as MessagePayload).body }).then((res) => setNote(res?.error ? null : "Also in your Drafts. Press Send here, or send it from your mail app."));
     }
     setText((current(msg) as MessagePayload).body);
     setChannel(msgChannel(msg));

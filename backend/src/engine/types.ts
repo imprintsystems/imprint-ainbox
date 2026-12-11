@@ -403,7 +403,7 @@ export interface Owner {
 
 /**
  * A Gmail send the owner pressed: held SEND_DELAY_MS (engine/sending.ts) so it can be undone, then
- * drafts.send. Interrupted (restart) or refused by Gmail: failed, and the mail stays in Gmail Drafts.
+ * SMTP (mail/drafts.ts). Interrupted (restart) or refused by the server: failed, and the mail stays in Drafts.
  */
 export interface GmailSend {
   id: string;

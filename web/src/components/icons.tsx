@@ -1,7 +1,7 @@
 import type { Channel } from "@/engine/types";
 
 const NAMES: Record<Channel | "gdrive", string> = {
-  gmail: "Gmail",
+  gmail: "Email",
   gcal: "Google Calendar",
   granola: "Granola",
   whatsapp: "WhatsApp",

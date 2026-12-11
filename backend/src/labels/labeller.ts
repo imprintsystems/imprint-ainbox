@@ -1,4 +1,4 @@
-// Learned labels for one Gmail account (in the app only; writing them to Gmail is a later step).
+// Learned labels for one Gmail account: in the app, and written to Gmail over IMAP (labels/writer.ts).
 // - Training, per account, daily or after RETRAIN_AFTER corrections: the account's own labels with at
 //   least LABEL_MIN examples among the RECENT newest messages get a logistic model over embeddings. A
 //   new model replaces the old one only if it does no worse on the newest 20% (held out).
@@ -13,7 +13,7 @@ import { addAuto, addTeach, autoLabelled, examplesFor, isOwnWrite, isUserLabel, 
 import { log } from "@/db/store";
 import { liveAsk, localAsk, NOUL_NO, NOUL_YES, typesafeMode, typesafeModel, type Ask } from "@/engine/judgments";
 import type { Store } from "@/engine/types";
-import { gmailApi } from "@/integrations/gmail";
+import { gmailLabelNames } from "@/mail/labels";
 import { embed, embeddingsOn, mailText } from "./embed";
 import { loss, predict, train, type Example } from "./logistic";
 
@@ -84,9 +84,10 @@ function question(name: string, examples: string[]) {
 
 const mailState = (m: StoredMessage) => ({ mail: { from: m.fromName ? `${m.fromName} <${m.from}>` : m.from, subject: m.subject, text: (m.text || m.snippet).slice(0, 1500) } });
 
-async function refreshLabelNames(store: Store, account: string) {
-  const r = await gmailApi<{ labels?: { id: string; name: string; type?: string }[] }>(store, account, "GET", "users/me/labels");
-  setLabelNames(account, (r.labels ?? []).filter((l) => l.type !== "system" && isUserLabel(l.id)));
+async function refreshLabelNames(_store: Store, account: string) {
+  const acc = getAccount(account);
+  if (!acc || acc.provider !== "gmail") return;
+  setLabelNames(account, await gmailLabelNames(acc));
   patchState(account, { labelsAt: Date.now() });
 }
 

@@ -75,7 +75,7 @@ const store = liveStore();
 beforeEach(() => {
   gdb.resetSyncForTests();
   for (const a of gdb.listAccounts()) gdb.removeAccount(a.email);
-  gdb.upsertAccount(ACC, "rt");
+  gdb.upsertAccount({ email: ACC, name: "Erik", provider: "gmail", auth: "password", username: ACC, secret: "pw", imap: { host: "imap.gmail.com", port: 993, tls: "ssl" }, smtp: { host: "smtp.gmail.com", port: 465, tls: "ssl" } });
   gdb.updateSync(ACC, { importDone: true });
   ldb.setLabelNames(ACC, [
     { id: "Label_inv", name: "Invoices" },

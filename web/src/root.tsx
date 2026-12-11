@@ -49,7 +49,7 @@ function SignIn({ error, onDone }: { error: string | null; onDone: (me: Me) => v
   return (
     <Frame>
       <h1 className="text-[22px] font-semibold">Imprint</h1>
-      <p className="mt-2 text-[15px] text-muted">The inbox that knows how you work. Gmail, WhatsApp, LinkedIn and Slack in one place, with replies ready before you open it.</p>
+      <p className="mt-2 text-[15px] text-muted">The inbox that knows how you work. Email, WhatsApp, LinkedIn and Slack in one place, with replies ready before you open it.</p>
       <form onSubmit={(e) => void submit(e)} className="mt-8 space-y-3" data-signin>
         <Field label="Login" value={login} onChange={(e) => setLogin(e.target.value)} autoComplete="username" autoCapitalize="none" autoFocus name="login" />
         <Field label="Password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} autoComplete="current-password" name="password" />

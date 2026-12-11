@@ -5,9 +5,10 @@ import { sendChat } from "@/integrations/chats";
 import { sendSlack } from "@/integrations/slack";
 import { complete } from "@/integrations/claude";
 import { extractStyleNotes } from "@/integrations/docs";
-import { gmailConnected, gmailThreadFor, replySubject, saveGmailDraft, simulateEmail } from "@/integrations/gmail";
+import { gmailConnected, gmailThreadFor, replySubject, simulateEmail } from "@/mail/accounts";
+import { saveGmailDraft } from "@/mail/drafts";
 import { draftWithContext, learnRuleFromEdit } from "./drafting";
-import { scheduleSend } from "./sending";
+import { pendingSendFor, scheduleSend } from "./sending";
 import { closeFollowupsForLoop, openFollowups } from "./followups";
 import { KIND_INSTRUCTION, REPLY_INSTRUCTION } from "./instructions";
 import { useQuota } from "./judgments";
@@ -308,6 +309,8 @@ export async function autoExecute(store: Store, loop: Loop, person: Person, a: A
 }
 
 export async function approve(store: Store, loop: Loop, person: Person, finals: Record<string, Payload>, skip: string[] = []) {
+  // An email to this person is already counting down: a second press changes nothing (the text sent is the one pressed).
+  if (pendingSendFor(store, person.id) && artifactsOf(store, loop).some((a) => a.kind === "reply_email" && !a.executedAt)) return { learned: null };
   loop.state = "executing";
   let learned: string | null = null;
   let sentMessage: Artifact | null = null;
@@ -361,11 +364,11 @@ export async function approve(store: Store, loop: Loop, person: Person, finals: 
     loop.nudge = undefined;
   } else if (sentMessage?.kind === "reply_email" && inGmail(person)) {
     const sent = sentMessage.finalPayload as MessagePayload;
-    loop.summary = `In Gmail Drafts: “${sent.subject || "no subject"}”`;
+    loop.summary = `In your Drafts: “${sent.subject || "no subject"}”`;
     loop.decayLabel = undefined;
     loop.state = "waiting_on";
     loop.waitingNudgeAt = undefined;
-    loop.waitingLabel = "Saved in your Gmail Drafts. Send it from Gmail";
+    loop.waitingLabel = "Saved in your Drafts. Send it from your mail app";
     loop.nudge = undefined;
   } else if (sentMessage) {
     const days = 3;
@@ -392,6 +395,8 @@ export async function sendOwn(store: Store, person: Person, channel: OwnChannel,
   if (!to) throw new Error(`No ${channel} address for ${person.displayName}`);
   if (!body.trim()) throw new Error("Nothing to send");
   const kind = kindOf(channel);
+  // An email to this person is already counting down: a second press changes nothing (the text sent is the one pressed).
+  if (kind === "reply_email" && pendingSendFor(store, person.id)) return;
   const payload: MessagePayload = { to, body, subject: channel === "gmail" ? subject : undefined };
   const a: Artifact = {
     id: id("art"),
@@ -410,7 +415,7 @@ export async function sendOwn(store: Store, person: Person, channel: OwnChannel,
   if (kind === "reply_email" && inGmail(person)) {
     const saved = result as { draftId: string; account: string } | null;
     if (saved && scheduleSend(store, { person, artifact: a, account: saved.account, draftId: saved.draftId, payload })) return;
-    log(store, "execute", `Saved your email to ${person.displayName} in Gmail Drafts`);
+    log(store, "execute", `Saved your email to ${person.displayName} in your Drafts`);
     return;
   }
   store.signals.push({ id: id("sig"), personId: person.id, channel, direction: "outbound", externalId: `sent-${a.id}`, occurredAt: now(store), rawText: body, subject: payload.subject });

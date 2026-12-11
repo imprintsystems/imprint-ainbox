@@ -269,7 +269,7 @@ export function UnifiedInbox({
         {!list.length && (
           <div className="px-6 pt-20 text-center">
             <p className="text-[16px] font-semibold">{view.key === "inbox" && isEmptyFilter(local) ? "Your inbox is empty" : "Nothing here"}</p>
-            <p className="mt-1 text-[14px] text-muted">{view.key === "inbox" && isEmptyFilter(local) ? "Connect Gmail, WhatsApp, LinkedIn or Slack in Settings and your chats show up here." : "No chat matches these filters."}</p>
+            <p className="mt-1 text-[14px] text-muted">{view.key === "inbox" && isEmptyFilter(local) ? "Connect email, WhatsApp, LinkedIn or Slack in Settings and your chats show up here." : "No chat matches these filters."}</p>
           </div>
         )}
       </div>

@@ -7,9 +7,9 @@ import { CompanyFields } from "./company";
 import { post } from "@/lib/api";
 import { bridgeView, ChatConnect } from "./connect";
 import { AppIcon } from "./icons";
+import { MailConnect } from "./mail-connect";
 
 const OAUTH = {
-  gmail: { name: "Gmail", by: "Google", placeholder: "" },
   slack: { name: "Slack", by: "Slack", placeholder: "http://localhost:…/api/slack/callback?…" },
 } as const;
 
@@ -24,9 +24,9 @@ export function OAuthConnect({ app, status, className = "" }: { app: keyof typeo
   const o = OAUTH[app];
   if (!status.configured) return <span className={`text-[12px] text-faint ${className}`}>{o.by} sign-in isn't set up yet</span>;
   const open = () => {
-    // Gmail and Slack come back to this page by themselves (the inbox's public callback), so no new
-    // tab and nothing to paste; that is also what works on a phone.
-    if (app === "gmail" || app === "slack") {
+    // Slack comes back to this page by itself (the inbox's public callback), so no new tab and
+    // nothing to paste; that is also what works on a phone.
+    if (app === "slack") {
       window.location.href = `/api/${app}/connect`;
       return;
     }
@@ -59,12 +59,8 @@ export function OAuthConnect({ app, status, className = "" }: { app: keyof typeo
   );
 }
 
-export function GmailConnect({ gmail, className = "" }: { gmail: Snapshot["gmail"]; className?: string }) {
-  return <OAuthConnect app="gmail" status={gmail} className={className} />;
-}
-
 const SOURCES: { key: string; icon: Channel; name: string; how: string; action: string }[] = [
-  { key: "google", icon: "gmail", name: "Gmail", how: "One Google sign-in", action: "Connect" },
+  { key: "google", icon: "gmail", name: "Email", how: "Address and password", action: "Connect" },
   { key: "granola", icon: "granola", name: "Granola", how: "Paste your key from Granola settings", action: "Save" },
   { key: "whatsapp", icon: "whatsapp", name: "WhatsApp", how: "Scan a code with your phone", action: "Show code" },
   { key: "linkedin", icon: "linkedin", name: "LinkedIn", how: "Sign in once", action: "Connect" },
@@ -79,7 +75,7 @@ const ROLES: { key: Role; name: string; about: string }[] = [
 
 const button = "rounded-full bg-accent px-6 py-3 text-[15px] font-medium text-accent-ink disabled:opacity-30";
 
-const WHO: Record<string, string> = { live: "TypeSafe", local: "Imprint's own server", api: "Anthropic", subscription: "your Claude subscription" };
+const WHO: Record<string, string> = { live: "TypeSafe", local: "your model server", api: "Anthropic", subscription: "your Claude subscription", codex: "your Codex login" };
 
 function sharing({ sorting, drafts }: Snapshot["setup"]): string {
   const sorter = WHO[sorting];
@@ -190,7 +186,7 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
           <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Connect where you talk.</h1>
           <p className="mt-4 text-[17px] text-muted">Imprint reads the last 14 days. Connect one now and the rest whenever you like.</p>
           <div className="mt-10 divide-y divide-line rounded-2xl bg-surface">
-            <OAuthRow app="gmail" icon="gmail" name="Gmail" about="Replies wait in your Gmail Drafts" status={state.gmail} />
+            <MailRow gmail={state.gmail} />
             <OAuthRow app="slack" icon="slack" name="Slack" about="Your direct messages and mentions" status={state.slack} />
             {(["whatsapp", "linkedin"] as const).map((ch) => (
               <ChatRow key={ch} ch={ch} state={state} />
@@ -227,6 +223,40 @@ function OAuthRow({ app, icon, name, about, status }: { app: keyof typeof OAUTH;
     <Row icon={icon} name={name} about={on && status.email ? status.email : about}>
       {on ? <span className="text-[13px] text-good">Connected</span> : <OAuthConnect app={app} status={status} className="text-left" />}
     </Row>
+  );
+}
+
+function MailRow({ gmail }: { gmail: Snapshot["gmail"] }) {
+  const [open, setOpen] = useState(false);
+  const on = gmail.connected && !gmail.expired;
+  return (
+    <div data-app="gmail">
+      <div className="flex items-start gap-3 px-5 py-4">
+        <AppIcon app="gmail" size={22} />
+        <div className="min-w-0 flex-1">
+          <div className="font-medium">Email</div>
+          <div className="text-[13px] text-muted">{on && gmail.email ? gmail.accounts.map((a) => a.email).join(", ") : "Gmail or any mailbox. Replies wait in your Drafts"}</div>
+        </div>
+        <div className="shrink-0">
+          {on && !open ? (
+            <button onClick={() => setOpen(true)} className="text-[13px] text-muted hover:text-ink">
+              Add another
+            </button>
+          ) : (
+            !open && (
+              <button onClick={() => setOpen(true)} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground" data-add-mail>
+                Connect
+              </button>
+            )
+          )}
+        </div>
+      </div>
+      {open && (
+        <div className="px-5 pb-4">
+          <MailConnect gmail={gmail} onDone={() => setOpen(false)} onCancel={() => setOpen(false)} />
+        </div>
+      )}
+    </div>
   );
 }
 

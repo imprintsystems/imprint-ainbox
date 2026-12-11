@@ -1,21 +1,36 @@
-export interface GmailAccountRow {
+import type { Tls } from "@/mail/autoconfig";
+export interface ServerRow {
+    host: string;
+    port: number;
+    tls: Tls;
+}
+export interface MailAccount {
     email: string;
-    refreshToken: string;
+    /** The name on mail sent from this account. */
+    name: string;
+    /** gmail: labels, threads and categories over IMAP (X-GM-EXT-1). */
+    provider: "gmail" | "imap";
+    /** password: the account's password or app password. google: a Google sign-in (refresh token). */
+    auth: "password" | "google";
+    username: string;
+    /** The password, or Google's refresh token. Stored unencrypted, like the rest of the data folder. */
+    secret: string;
+    imap: ServerRow;
+    smtp: ServerRow;
     connectedAt: number;
-    /** Gmail's change checkpoint: history.list starts here. */
-    historyId?: string;
-    /** Deep import: next messages.list page (newest first); "" once done. */
-    importPage?: string;
-    importDone: boolean;
-    imported: number;
-    /** messagesTotal from Gmail's profile, for progress. */
-    total?: number;
+    /** Google sign-in: the permissions granted. */
+    scopes?: string;
     lastSyncAt?: number;
     error?: string;
+    /** The server refused the password or sign-in: the owner has to enter it again. */
     expired: boolean;
-    /** Permissions Google granted at the last connect (space-separated). Older rows: unknown. */
-    scopes?: string;
+    importDone: boolean;
+    imported: number;
+    /** Messages in the folders read, for progress. */
+    total?: number;
 }
+/** The name used before mailboxes other than Gmail. */
+export type GmailAccountRow = MailAccount;
 export interface StoredMessage {
     account: string;
     id: string;
@@ -30,26 +45,65 @@ export interface StoredMessage {
     snippet: string;
     text: string;
     messageId?: string;
+    /** The References and In-Reply-To Message-IDs, for replies on the same thread. */
+    refs?: string;
     /** Why it is not a conversation ("Mailing list", "Promotions", ...), null for real mail. */
     bulk: string | null;
 }
-/** The tables need DATA_DIR; without it (unit tests of other parts) there is no Gmail at all. */
+/** The tables need DATA_DIR; without it (unit tests of other parts) there is no mail at all. */
 export declare const gmailDbAvailable: () => boolean;
-/** The database with the Gmail tables created (db/labels-db.ts uses it too). */
+/** The database with the mail tables created (db/labels-db.ts uses it too). */
 export declare function gmailDb(): import("node:sqlite").DatabaseSync;
-/** The single-account gmail.json of before becomes the first row, then the file is removed. */
-export declare function migrateTokenFile(): void;
-export declare function listAccounts(): GmailAccountRow[];
-export declare function getAccount(email: string): GmailAccountRow | null;
-/** Connecting an account again keeps its sync position and imported mail, with the new token. */
-export declare function upsertAccount(email: string, refreshToken: string, connectedAt?: number, scopes?: string): void;
+export declare function listAccounts(): MailAccount[];
+export declare function getAccount(email: string): MailAccount | null;
+/** Connecting an account again keeps its folders and imported mail, with the new settings and password. */
+export declare function upsertAccount(a: Pick<MailAccount, "email" | "name" | "provider" | "auth" | "username" | "secret" | "imap" | "smtp"> & {
+    scopes?: string;
+    connectedAt?: number;
+}): void;
 export declare function removeAccount(email: string): void;
-type SyncPatch = Partial<Pick<GmailAccountRow, "historyId" | "importPage" | "importDone" | "imported" | "total" | "lastSyncAt" | "error" | "expired">>;
+type SyncPatch = Partial<Pick<MailAccount, "importDone" | "imported" | "total" | "lastSyncAt" | "error" | "expired" | "secret">>;
 export declare function updateSync(email: string, patch: SyncPatch): void;
+export interface FolderRow {
+    account: string;
+    path: string;
+    special?: string;
+    uidValidity?: string;
+    /** The next UID to read: everything below it has been read once. */
+    uidNext?: number;
+    modseq?: string;
+    /** Deep import: every UID from here up is imported; null before it starts. */
+    importLow?: number;
+    importDone: boolean;
+    messages?: number;
+}
+export declare function folders(account: string): FolderRow[];
+export declare function saveFolder(f: FolderRow): void;
+/** A folder that is gone, or whose UIDs no longer mean the same (UIDVALIDITY changed): forget where its messages were. */
+export declare function forgetFolder(account: string, path: string, dropRow?: boolean): void;
+export declare function saveLocations(account: string, path: string, rows: {
+    uid: number;
+    id: string;
+}[]): void;
+/** UIDs of this folder already read. */
+export declare function knownUids(account: string, path: string, uids: number[]): Set<number>;
+export declare function locationsIn(account: string, path: string): {
+    uid: number;
+    id: string;
+}[];
+export declare function locationsOf(account: string, id: string): {
+    path: string;
+    uid: number;
+}[];
+/** Messages removed from a folder; a message left in no folder is deleted. Returns the ids deleted. */
+export declare function removeLocations(account: string, path: string, uids: number[]): string[];
+/** The thread of a stored message with one of these Message-IDs (a reply joins the thread it answers). */
+export declare function threadOfMessageIds(account: string, messageIds: string[]): string | undefined;
+export declare function labelsOf(account: string, id: string): string[] | undefined;
 export declare function saveMessages(rows: StoredMessage[]): number;
 /** Which of these ids are already stored (the import skips them). */
 export declare function knownIds(account: string, ids: string[]): Set<string>;
-/** Tests: start every account's sync and import from scratch (accounts and tokens stay). */
+/** Tests: start every account's sync and import from scratch (accounts and passwords stay). */
 export declare function resetSyncForTests(): void;
 export declare function setLabels(account: string, id: string, labels: string[]): void;
 export declare function deleteMessage(account: string, id: string): void;
@@ -68,6 +122,7 @@ export type MessageSql = {
     snippet: string;
     text: string;
     message_id: string | null;
+    refs: string | null;
     bulk: string | null;
 };
 export declare const toStoredRow: (r: MessageSql) => StoredMessage;
@@ -99,4 +154,6 @@ export declare function senderMail(account: string, from: string, before?: numbe
  * or to or CC them (exact addresses), without bulk mail and drafts.
  */
 export declare function earlierMail(account: string, addresses: string[], own: string[], before: number, limit?: number): MailItem[];
+/** For tests: every stored message of one account. */
+export declare function messagesInAccountForTests(account: string): StoredMessage[];
 export {};
