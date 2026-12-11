@@ -1,5 +1,9 @@
 # The desktop app's packages: Linux (.deb, AppImage) and macOS on Apple Silicon (.dmg, unsigned).
-# Run by hand (Actions → desktop → Run workflow) or on a tag v*. The packages are the run's artifacts.
+# Run by hand (Actions → desktop → Run workflow): the packages are the run's artifacts.
+# On a tag v1.2.3: version 1.2.3, and a GitHub Release with the packages and latest.json, which the
+# installed apps check for updates (desktop/src-tauri/src/update.rs). Updates are signed with the
+# updater key: secrets TAURI_SIGNING_PRIVATE_KEY (the key file's content) and
+# TAURI_SIGNING_PRIVATE_KEY_PASSWORD (empty if none); its public half is in tauri.conf.json.
 # Tuwunel (the Matrix server) has no macOS build: the macOS job compiles the same version the server
 # image pins (TUWUNEL_TAG), and caches it.
 name: desktop
@@ -11,6 +15,8 @@ on:
 
 env:
   TUWUNEL_TAG: v2.1.0
+  TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+  TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
 
 jobs:
   linux:
@@ -35,13 +41,16 @@ jobs:
           node desktop/test/e2e.ts
       - name: Packages
         working-directory: desktop
-        run: pnpm exec tauri build --bundles deb,appimage
+        # On a tag v1.2.3 the version is 1.2.3; by hand, the one in tauri.conf.json.
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V=(--config "{\"version\":\"${GITHUB_REF_NAME#v}\"}"); else V=(); fi
+          pnpm exec tauri build --bundles deb,appimage "${V[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: imprint-linux-x64
           path: |
-            desktop/src-tauri/target/release/bundle/deb/*.deb
-            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+            desktop/src-tauri/target/release/bundle/deb/*.deb*
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage*
 
   macos:
     runs-on: macos-14
@@ -68,8 +77,35 @@ jobs:
         run: AINBOX_TUWUNEL_MACOS=$HOME/tuwunel-bin/tuwunel node desktop/scripts/runtime.ts darwin-arm64
       - name: Packages (unsigned)
         working-directory: desktop
-        run: pnpm exec tauri build --bundles app,dmg
+        # On a tag v1.2.3 the version is 1.2.3; by hand, the one in tauri.conf.json.
+        run: |
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V=(--config "{\"version\":\"${GITHUB_REF_NAME#v}\"}"); else V=(); fi
+          pnpm exec tauri build --bundles app,dmg "${V[@]}"
       - uses: actions/upload-artifact@v4
         with:
           name: imprint-macos-arm64
-          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg
+          path: |
+            desktop/src-tauri/target/release/bundle/dmg/*.dmg
+            desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz*
+
+  release:
+    if: startsWith(github.ref, 'refs/tags/v')
+    needs: [linux, macos]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Update manifest (latest.json)
+        run: node desktop/scripts/latest-json.ts dist "${GITHUB_REF_NAME#v}" "https://github.com/${{ github.repository }}/releases/download/${GITHUB_REF_NAME}"
+      - name: GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Imprint ${GITHUB_REF_NAME#v}" --generate-notes

@@ -1,0 +1,18 @@
+# Imprint inbox on your own server:  docker compose up -d   then open http://localhost:8080
+# Settings: copy .env.example to .env (optional). Everything is kept in ./data next to this file.
+# Sign in with admin / admin right away and choose your own login (see the README).
+# From a checkout of the repository, use your own build: docker build -t ghcr.io/imprintsystems/imprint-ainbox:latest .
+services:
+  inbox:
+    image: ghcr.io/imprintsystems/imprint-ainbox:latest
+    restart: unless-stopped
+    # This machine only: put your HTTPS reverse proxy (Caddy...) in front, see the README.
+    # To reach it from other machines without a proxy, use "${AINBOX_PORT:-8080}:8080".
+    ports:
+      - "127.0.0.1:${AINBOX_PORT:-8080}:8080"
+    volumes:
+      - ./data:/data
+    env_file:
+      - path: .env
+        required: false
+    stop_grace_period: 30s

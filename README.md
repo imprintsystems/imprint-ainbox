@@ -2,17 +2,34 @@
 
 One inbox for WhatsApp, LinkedIn, Gmail and Slack that learns how you work and has replies ready. Nothing goes out until you press Send. It runs on your own machine. The only outside services it talks to are the apps you connect and the models you choose.
 
-## Run it
+## Self host
+
+On a Linux server or computer with Docker (and its Compose plugin: `curl -fsSL https://get.docker.com | sh` installs both). It needs about 2 GiB of memory during the first WhatsApp import, then about 650 MiB.
 
 ```sh
-docker build -t imprint-ainbox .
-docker run -d --name ainbox --restart unless-stopped \
-  -v ./ainbox-data:/data -p 8080:8080 imprint-ainbox
+mkdir imprint-inbox && cd imprint-inbox
+curl -fsSLO https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/compose.yaml
+curl -fsSL https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/.env.example -o .env
+nano .env              # optional: every setting is explained in the file
+docker compose up -d
 ```
 
-Open http://localhost:8080 and sign in with **admin** / **admin**. You'll be asked to choose your own login and password before anything else. Do this right after starting the container: until you do, anyone who can reach the page could do it first.
+Open http://localhost:8080 and sign in with **admin** / **admin**. You'll be asked to choose your own login and password before anything else. Do this right after starting it: until you do, anyone who can reach the page could do it first.
 
-To use it from your phone or from anywhere, point a domain at the machine and put your own HTTPS reverse proxy in front of port 8080. Caddy, for example:
+Everything Imprint keeps is in `./data` in that folder (chats, drafts, what it learned, your sign-ins to each app). Back it up to keep it; delete it to start over.
+
+| To | Run, in that folder |
+|-|-|
+| See what it does | `docker compose logs -f` |
+| Update (back up `./data` first) | `docker compose pull && docker compose up -d` |
+| Stop / start again | `docker compose down` / `docker compose up -d` |
+| Apply a change in `.env` | `docker compose up -d` |
+
+**Sending is off at first** (`DRY_RUN=true` in `.env`): replies stay in Imprint so you can see what it would do. Set `DRY_RUN=false` and run `docker compose up -d` when you trust it.
+
+### Reach it from anywhere
+
+The inbox listens on this machine only (port 8080). Point a domain at the machine and put your own HTTPS reverse proxy in front of it. Caddy, for example:
 
 ```
 inbox.example.org {
@@ -20,9 +37,16 @@ inbox.example.org {
 }
 ```
 
-Then set `PUBLIC_URL=https://inbox.example.org` (needed for Slack sign-in and the optional Google sign-in). All settings are in [.env.example](.env.example): `docker run --env-file .env ...`.
+Then set `PUBLIC_URL=https://inbox.example.org` in `.env` (needed for Slack sign-in and the optional Google sign-in) and run `docker compose up -d`.
 
-**Sending is off by default** (`DRY_RUN=true`): replies stay in Imprint so you can see what it would do. Start with `-e DRY_RUN=false` when you trust it.
+### Without Compose
+
+```sh
+docker run -d --name ainbox --restart unless-stopped --env-file .env \
+  -v ./ainbox-data:/data -p 127.0.0.1:8080:8080 ghcr.io/imprintsystems/imprint-ainbox:latest
+```
+
+Or build the image yourself from this repository: `docker build -t ghcr.io/imprintsystems/imprint-ainbox:latest .`
 
 ## Or on your computer, no server
 

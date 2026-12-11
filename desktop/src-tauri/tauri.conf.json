@@ -19,8 +19,19 @@
     "publisher": "Imprint",
     "category": "Productivity",
     "shortDescription": "Your inbox for email, WhatsApp, LinkedIn and Slack, on your computer",
-    "targets": ["deb", "appimage", "dmg", "app"],
-    "icon": ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.icns", "icons/icon.ico"],
+    "targets": [
+      "deb",
+      "appimage",
+      "dmg",
+      "app"
+    ],
+    "icon": [
+      "icons/32x32.png",
+      "icons/128x128.png",
+      "icons/128x128@2x.png",
+      "icons/icon.icns",
+      "icons/icon.ico"
+    ],
     "resources": {
       "runtime/": "runtime/"
     },
@@ -29,8 +40,20 @@
     },
     "linux": {
       "deb": {
-        "depends": ["libwebkit2gtk-4.1-0", "libayatana-appindicator3-1"]
+        "depends": [
+          "libwebkit2gtk-4.1-0",
+          "libayatana-appindicator3-1"
+        ]
       }
+    },
+    "createUpdaterArtifacts": true
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MTE1MjIyQkM4RjE5MzYKUldRMkdZKzhJbElSMXBrMXk3WHI0VEloOGxUYnAvV3ZNWi9YQ1pRVUNudGtxdDJUM0dTZE1MTSsK",
+      "endpoints": [
+        "https://github.com/imprintsystems/imprint-ainbox/releases/latest/download/latest.json"
+      ]
     }
   }
 }

@@ -6,10 +6,12 @@
 //! For the automated test (test/e2e.ts): IMPRINT_DESKTOP_CONFIG_DIR and IMPRINT_DESKTOP_DATA_DIR move
 //! the app's folders, IMPRINT_DESKTOP_CHOICE ("local" or "server=<url>") answers the first launch,
 //! IMPRINT_DESKTOP_NO_AUTOSTART leaves the login items alone, IMPRINT_DESKTOP_RUNTIME points at a runtime.
+//! Updates: update.rs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod config;
 mod local;
+mod update;
 
 use config::{clean_url, config_path, Config, Mode};
 use local::{Health, Local};
@@ -38,6 +40,8 @@ struct Inner {
     restarts: AtomicU32,
     status_item: Mutex<Option<MenuItem<Wry>>>,
     test_item: Mutex<Option<CheckMenuItem<Wry>>>,
+    update: Mutex<update::Pending>,
+    update_item: Mutex<Option<MenuItem<Wry>>>,
 }
 type Shared = Arc<Inner>;
 
@@ -263,10 +267,12 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let setup = MenuItem::with_id(app, "setup", "Change setup…", true, None::<&str>)?;
     let test = CheckMenuItem::with_id(app, "test", "Test mode: nothing is sent", true, s.cfg.lock().unwrap().test_mode, None::<&str>)?;
     let login = CheckMenuItem::with_id(app, "login", "Start at login", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
+    let updates = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit Imprint", true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
-    let menu = Menu::with_items(app, &[&status, &sep()?, &open, &setup, &sep()?, &test, &login, &sep()?, &quit])?;
+    let menu = Menu::with_items(app, &[&status, &sep()?, &open, &setup, &sep()?, &test, &login, &updates, &sep()?, &quit])?;
     *s.status_item.lock().unwrap() = Some(status);
+    *s.update_item.lock().unwrap() = Some(updates);
     *s.test_item.lock().unwrap() = Some(test.clone());
     let s2 = s.clone();
     TrayIconBuilder::with_id("main")
@@ -305,6 +311,7 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
                 let _ = if on { a.disable() } else { a.enable() };
                 let _ = login.set_checked(!on);
             }
+            "update" => update::on_click(app, &s2),
             "quit" => {
                 stop_local(&s2);
                 app.exit(0);
@@ -347,6 +354,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show(app)))
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_updater::Builder::new().build())
         .invoke_handler(tauri::generate_handler![setup_state, use_server, run_here])
         .setup(move |app| {
             let h = app.handle().clone();
@@ -380,6 +388,8 @@ fn main() {
                 restarts: AtomicU32::new(0),
                 status_item: Mutex::new(None),
                 test_item: Mutex::new(None),
+                update: Mutex::new(update::Pending::None),
+                update_item: Mutex::new(None),
             });
             app.manage(s.clone());
             // Launched at login: only the tray; otherwise the window (the setup page the first time).
@@ -389,6 +399,7 @@ fn main() {
                 start_local(&s);
             }
             open_inbox(&h, &s);
+            update::watch(h.clone(), s.clone());
             watch(h, s);
             Ok(())
         })
