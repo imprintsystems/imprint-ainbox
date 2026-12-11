@@ -1,0 +1,280 @@
+// Reads WhatsApp and LinkedIn through the inbox's own Matrix server (Tuwunel + mautrix bridges).
+// One long-poll /sync loop; its position and a small room cache live in SQLite, so a restart
+// never repeats the full sync (Tuwunel was killed on repeated full syncs at a 512 MiB limit).
+import { randomUUID } from "node:crypto";
+import { assertMatrixRequest } from "@/db/guards";
+import { kvGet, kvSet } from "@/db/persist";
+import { db, log } from "@/db/store";
+import { ingest, looksUnnamed } from "@/engine/stitcher";
+import type { Loop, Person, Store } from "@/engine/types";
+import { inboxConfig, type BridgeName } from "@/config";
+import { finishPull, openOrClose } from "@/integrations/pipeline";
+import { ownRemoteIds } from "@/bridges/login";
+import { savedNameOf } from "@/bridges/names";
+import { normPhone } from "@/engine/stitcher";
+import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
+
+const LOOKBACK_DAYS = 14;
+const FINISH_EVERY_MS = 10_000;
+const LONG_POLL_MS = 30_000;
+/** Rooms recognised as chats after their messages went by in /sync are read once with /messages, this many per step. */
+const CATCH_UP_PER_STEP = 40;
+
+interface SyncState {
+  since: string | null;
+  filterId?: string;
+  rooms: Record<string, RoomCache>;
+}
+
+interface SyncResponse {
+  next_batch: string;
+  rooms?: {
+    join?: Record<string, { summary?: { "m.heroes"?: string[]; "m.joined_member_count"?: number }; state?: { events?: MatrixEvent[] }; timeline?: { events?: MatrixEvent[]; limited?: boolean } }>;
+    invite?: Record<string, { invite_state?: { events?: MatrixEvent[] } }>;
+    leave?: Record<string, unknown>;
+  };
+}
+
+let catchUpPending = false;
+/** The room cache of the running sync loop (contacts search reads the people in it). */
+let current: SyncState | null = null;
+
+/** Everyone in the inbox's bridged rooms, with the groups they are in. */
+export function knownPeople(): Map<string, { name: string; groups: string[] }> {
+  const out = new Map<string, { name: string; groups: string[] }>();
+  for (const room of Object.values(current?.rooms ?? {})) {
+    const group = room.dm === true ? null : room.name;
+    for (const [u, n] of Object.entries(room.members)) {
+      if (!u.startsWith("@whatsapp_") && !u.startsWith("@linkedin_")) continue;
+      const e = out.get(u) ?? { name: "", groups: [] };
+      if (n && !looksUnnamed(n)) e.name = n;
+      if (group && !e.groups.includes(group)) e.groups.push(group);
+      out.set(u, e);
+    }
+  }
+  return out;
+}
+const status = { running: false, lastSyncAt: 0, error: undefined as string | undefined, rooms: 0, chats: 0, lastNewRoomAt: 0 };
+export const matrixStatus = () => ({ ...status });
+
+export async function mx<T>(store: Store, method: string, path: string, body?: unknown, timeoutMs = 30_000): Promise<T> {
+  assertMatrixRequest(store, method, path);
+  const cfg = inboxConfig();
+  const res = await fetch(cfg.matrixUrl + path, {
+    method,
+    headers: { Authorization: `Bearer ${cfg.accessToken}`, ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+    signal: AbortSignal.timeout(timeoutMs),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`Matrix ${method} ${path.split("?")[0]}: ${res.status} ${text.slice(0, 200)}`);
+  return (text ? JSON.parse(text) : {}) as T;
+}
+
+/** Send a text into a bridged room. Only called through sendChat (guards + DRY_RUN). */
+export async function sendText(store: Store, roomId: string, text: string) {
+  await mx(store, "PUT", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${randomUUID()}`, { msgtype: "m.text", body: text });
+}
+
+const FILTER = {
+  presence: { types: [] },
+  account_data: { types: [] },
+  room: {
+    account_data: { types: [] },
+    ephemeral: { types: [] },
+    state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+    timeline: { limit: 20, types: ["m.room.message", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+  },
+};
+
+async function filterId(store: Store, state: SyncState) {
+  if (state.filterId) return state.filterId;
+  const owner = inboxConfig().ownerUserId;
+  const r = await mx<{ filter_id: string }>(store, "POST", `/_matrix/client/v3/user/${encodeURIComponent(owner)}/filter`, FILTER);
+  state.filterId = r.filter_id;
+  return r.filter_id;
+}
+
+let pendingOpen: { loop: Loop; person: Person }[] = [];
+let finishTimer: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleFinish(store: Store) {
+  if (finishTimer) return;
+  finishTimer = setTimeout(() => {
+    finishTimer = undefined;
+    const open = pendingOpen;
+    pendingOpen = [];
+    void finishPull(store, open, `WhatsApp/LinkedIn: ${open.length} open chats`).catch((e: Error) => log(store, "guard_block", `Drafting failed: ${e.message}`));
+  }, FINISH_EVERY_MS);
+}
+
+/** Apply one /sync response. Exported for tests; returns the rooms that produced messages. */
+export interface SyncIo {
+  join(roomId: string): Promise<void>;
+  /** Latest messages of a room, newest first (GET /rooms/{id}/messages?dir=b). */
+  messages(roomId: string): Promise<MatrixEvent[]>;
+  /** A user's global display name (GET /profile/{id}/displayname). */
+  profileName?(userId: string): Promise<string | undefined>;
+}
+
+/** Contacts whose global profile was already asked for (once per process). */
+const profileAsked = new Set<string>();
+
+function take(store: Store, roomId: string, read: ReturnType<typeof signalsFromRoom>) {
+  if (!read?.signals.length) return false;
+  store.chatRoutes ??= {};
+  store.chatRoutes[read.route] = `matrix:${roomId}`;
+  for (const sig of read.signals) ingest(store, sig);
+  openOrClose(store, read.signals[read.signals.length - 1], pendingOpen);
+  return true;
+}
+
+export async function applySync(store: Store, state: SyncState, resp: SyncResponse, remoteIds: Partial<Record<BridgeName, string>>, io: SyncIo) {
+  const { ownerUserId: owner, serverName: server } = inboxConfig();
+  for (const [roomId, inv] of Object.entries(resp.rooms?.invite ?? {})) {
+    const me = inv.invite_state?.events?.find((e) => e.type === "m.room.member" && e.state_key === owner);
+    if (me && (isBridgeBot(me.sender, server) || ghostOf(me.sender, server))) {
+      await io.join(roomId).catch((e: Error) => log(store, "guard_block", `Join ${roomId} failed: ${e.message}`));
+      status.lastNewRoomAt = Date.now();
+    }
+  }
+  const since = Date.now() - LOOKBACK_DAYS * 86_400_000;
+  const touched: string[] = [];
+  const joined = Object.entries(resp.rooms?.join ?? {});
+  // State first for every room, so our own ghost is known before any room is read.
+  for (const [roomId, r] of joined) {
+    if (!state.rooms[roomId]) status.lastNewRoomAt = Date.now();
+    const room = (state.rooms[roomId] ??= { members: {} });
+    applyState(room, [...(r.state?.events ?? []), ...(r.timeline?.events ?? []).filter((e) => e.state_key !== undefined)], server);
+    if (r.summary?.["m.heroes"]) room.heroes = r.summary["m.heroes"];
+    if (r.summary?.["m.joined_member_count"] !== undefined) room.joinedCount = r.summary["m.joined_member_count"];
+  }
+  const own: Own = { remoteIds, ghosts: ownGhostsOf(Object.values(state.rooms), server) };
+  // A contact renamed by the bridge (names from the phone's contacts arrive after the chats). Seen on a real
+  // account: the DM room kept the number as the member name while the contact's global profile had the name.
+  for (const room of Object.values(state.rooms)) {
+    const c = contactOf(room, server, own);
+    if (!c) continue;
+    const person = store.people.find((p) => [...p.identifiers.phones, ...p.identifiers.linkedin, ...(p.identifiers.whatsapp ?? [])].includes(c.route));
+    if (!person) continue;
+    const saved = c.channel === "whatsapp" ? savedNameOf([...person.identifiers.phones, ...(person.identifiers.whatsapp ?? [])]) : undefined;
+    if (saved) {
+      if (person.displayName !== saved) person.displayName = saved;
+      continue;
+    }
+    if (!looksUnnamed(person.displayName)) continue;
+    let name = c.name;
+    if ((!name || looksUnnamed(name)) && io.profileName && !profileAsked.has(c.other)) {
+      profileAsked.add(c.other);
+      name = await io.profileName(c.other).catch(() => undefined);
+      if (name && !looksUnnamed(name)) room.members[c.other] = name;
+    }
+    if (name && !looksUnnamed(name)) person.displayName = name;
+  }
+  // Names saved in the owner's phone contacts first, for everyone in the rooms (authors, search, rows).
+  for (const room of Object.values(state.rooms))
+    for (const u of Object.keys(room.members)) {
+      const g = ghostOf(u, server);
+      if (g?.bridge !== "whatsapp") continue;
+      const saved = savedNameOf([/^\d{6,}$/.test(g.remoteId) ? normPhone(g.remoteId) : `whatsapp-${g.remoteId}`]);
+      if (saved && room.members[u] !== saved) room.members[u] = saved;
+    }
+  const nameSenders = async (events: MatrixEvent[]) => {
+    if (!io.profileName) return;
+    let asked = 0;
+    for (const ev of events) {
+      if (asked >= 30 || ev.type !== "m.room.message" || profileAsked.has(ev.sender) || !ghostOf(ev.sender, server)) continue;
+      if (!Object.values(state.rooms).some((room) => ev.sender in room.members && looksUnnamed(room.members[ev.sender] ?? ""))) continue;
+      profileAsked.add(ev.sender);
+      asked++;
+      const name = await io.profileName(ev.sender).catch(() => undefined);
+      if (name && !looksUnnamed(name)) for (const room of Object.values(state.rooms)) if (ev.sender in room.members) room.members[ev.sender] = name;
+    }
+  };
+  // Group authors shown as numbers: ask their global profile once (as for one-to-one contacts).
+  await nameSenders(joined.flatMap(([, r]) => r.timeline?.events ?? []));
+  const isOwnEvent = (eventId: string) => store.signals.some((s) => s.externalId === `matrix-${eventId}` && s.direction === "outbound");
+  const readRoom = (roomId: string, room: RoomCache, events: MatrixEvent[]) =>
+    signalsFromRoom(roomId, room, events, { owner, server, own, since }) ?? signalsFromGroup(roomId, room, events, { owner, server, own, since, isOwnEvent });
+  for (const [roomId, r] of joined) {
+    const room = state.rooms[roomId];
+    const read = readRoom(roomId, room, r.timeline?.events ?? []);
+    if (read) room.read = true;
+    if (take(store, roomId, read)) touched.push(roomId);
+  }
+  // Authors whose name arrived after their messages.
+  const authorNames = new Map<string, string>();
+  for (const room of Object.values(state.rooms)) for (const [u, n] of Object.entries(room.members)) if (n && !looksUnnamed(n)) authorNames.set(u, n);
+  // Group authors follow the person's current name (saved contact name first, see above).
+  for (const s of store.signals) {
+    const n = s.authorId && authorNames.get(s.authorId);
+    if (n && s.author !== n) s.author = n;
+  }
+  // Group names change; the row follows.
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    const g = room.name && groupOf(roomId, room, server, own);
+    if (!g) continue;
+    const person = store.people.find((p) => p.group && p.identifiers.groups?.includes(g.route));
+    if (person && person.displayName !== g.name) person.displayName = g.name;
+  }
+  // Chats whose messages we never read (recognised late, or first seen while the backend was down).
+  let caught = 0;
+  catchUpPending = false;
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    if (room.read || !(otherOf(room, server, own) || groupOf(roomId, room, server, own))) continue;
+    if (caught >= CATCH_UP_PER_STEP) {
+      catchUpPending = true;
+      break;
+    }
+    caught++;
+    const events = await io.messages(roomId).catch((e: Error) => {
+      log(store, "guard_block", `Reading ${roomId} failed: ${e.message}`);
+      return null;
+    });
+    if (!events) continue;
+    room.read = true;
+    await nameSenders(events);
+    if (take(store, roomId, readRoom(roomId, room, [...events].reverse()))) touched.push(roomId);
+  }
+  for (const roomId of Object.keys(resp.rooms?.leave ?? {})) delete state.rooms[roomId];
+  status.rooms = Object.keys(state.rooms).length;
+  status.chats = Object.keys(store.chatRoutes ?? {}).filter((k) => store.chatRoutes![k].startsWith("matrix:")).length;
+  if (touched.length) scheduleFinish(store);
+  return touched;
+}
+
+/** Runs for the life of the process. */
+export async function syncForever(signal: AbortSignal) {
+  if (status.running) return;
+  status.running = true;
+  const state: SyncState = kvGet<SyncState>("matrix") ?? { since: null, rooms: {} };
+  current = state;
+  let backoff = 1000;
+  while (!signal.aborted) {
+    const store = db();
+    try {
+      const own = await ownRemoteIds(store);
+      const fid = await filterId(store, state);
+      // While chats are still being read (catch-up), do not wait for news between steps.
+      const q = `filter=${encodeURIComponent(fid)}&timeout=${state.since && !catchUpPending ? LONG_POLL_MS : 0}${state.since ? `&since=${encodeURIComponent(state.since)}` : ""}`;
+      const resp = await mx<SyncResponse>(store, "GET", `/_matrix/client/v3/sync?${q}`, undefined, LONG_POLL_MS + 30_000);
+      await applySync(store, state, resp, own, {
+        join: (roomId) => mx(store, "POST", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/join`, {}).then(() => undefined),
+        profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
+        messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${encodeURIComponent(JSON.stringify({ types: ["m.room.message"] }))}`).then((r) => r.chunk),
+      });
+      state.since = resp.next_batch;
+      kvSet("matrix", state);
+      status.lastSyncAt = Date.now();
+      status.error = undefined;
+      backoff = 1000;
+    } catch (e) {
+      if (signal.aborted) break;
+      status.error = (e as Error).message;
+      log(store, "guard_block", `Matrix sync failed: ${status.error}`);
+      await new Promise((r) => setTimeout(r, backoff));
+      backoff = Math.min(backoff * 2, 60_000);
+    }
+  }
+  status.running = false;
+}

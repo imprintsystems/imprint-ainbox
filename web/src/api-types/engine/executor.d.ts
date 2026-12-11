@@ -1,0 +1,50 @@
+import type { Artifact, ArtifactKind, Loop, OfferContext, Payload, Person, PrepHint, RawSignal, ShadowPattern, Store } from "./types";
+export declare function track(p: Promise<unknown>): void;
+export declare function settle(): Promise<void>;
+export declare function labelFor(kind: ArtifactKind, person: Person): string;
+export declare function artifactsOf(store: Store, loop: Loop): Artifact[];
+export declare function prepLoop(store: Store, loop: Loop, person: Person, hint: PrepHint): void;
+export declare function refreshLoop(store: Store, loop: Loop, person: Person, hint: PrepHint): void;
+export declare function attachPendingGraduations(store: Store): void;
+export declare function createColdPitchLoop(store: Store, person: Person, signal: RawSignal): Loop;
+export declare function renderOffer(ctx: OfferContext, person: Person, styleNotes: string[]): string;
+export declare function generateOffer(store: Store, loop: Loop, person: Person): void;
+export declare function uploadExamples(store: Store, docs: {
+    title: string;
+    text: string;
+}[]): string[];
+export declare function inGmail(person: Person): boolean;
+export declare function useInGmail(store: Store, loop: Loop, person: Person, artifactId: string, body?: string): Promise<{
+    savedTo: string;
+} | null>;
+export declare function autoExecute(store: Store, loop: Loop, person: Person, a: Artifact, pattern: ShadowPattern): Promise<void>;
+export declare function approve(store: Store, loop: Loop, person: Person, finals: Record<string, Payload>, skip?: string[]): Promise<{
+    learned: string | null;
+}>;
+export type OwnChannel = "gmail" | "whatsapp" | "linkedin" | "slack";
+export declare function sendOwn(store: Store, person: Person, channel: OwnChannel, body: string, subject?: string): Promise<void>;
+export declare function never(store: Store, loop: Loop, person: Person, matchType: "sender" | "domain"): void;
+export declare function clarify(store: Store, loop: Loop, person: Person, answer: string): {
+    learned: string | null;
+};
+export declare function flipScope(store: Store, person: Person): void;
+export declare function snooze(store: Store, person: Person): void;
+export declare function archive(store: Store, person: Person): void;
+export declare function markRead(store: Store, person: Person): void;
+export declare function handoffChannel(store: Store, person: Person): OwnChannel;
+export declare const OWN_CHANNELS: OwnChannel[];
+export declare function channelOfKind(kind: ArtifactKind): OwnChannel;
+export declare function idOn(person: Person, channel: OwnChannel): string | undefined;
+export declare const DRAFTS_PER_DAY = 40;
+export declare function autoDraft(store: Store, loop: Loop, person: Person, instruction?: string): Promise<void>;
+export declare function draftNow(store: Store, person: Person, done: () => void): Promise<void>;
+export declare function followupInstruction(store: Store, loop: Loop): string;
+export declare function retarget(store: Store, loop: Loop, person: Person, artifactId: string, channel: OwnChannel): Promise<Artifact>;
+export declare function adaptForChannel(text: string, channel: OwnChannel, firstName: string, me?: string): string;
+export declare function handOff(store: Store, person: Person, instruction: string): Promise<void>;
+export declare function settleHandoffs(store: Store): void;
+export declare function takeBack(store: Store, person: Person): void;
+export declare function undoReceipt(store: Store, receiptId: string): void;
+export declare function runTimers(store: Store): void;
+export declare function ruleRewrite(text: string, instruction: string): string | null;
+export declare function rewrite(kind: ArtifactKind, payload: Payload, instruction: string): Promise<Payload | null>;

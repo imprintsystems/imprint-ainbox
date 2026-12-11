@@ -1,0 +1,182 @@
+import { log, now } from "@/db/store";
+import {
+  ACTIVE_STATES,
+  type Artifact,
+  type ArtifactKind,
+  type Loop,
+  type NeverRule,
+  type Person,
+  type RawSignal,
+  type ShadowPattern,
+  type Store,
+} from "@/engine/types";
+
+export class FirewallError extends Error {
+  constructor() {
+    super("Blocked: Personal contacts can never sync to CRM or Work Lenses.");
+    this.name = "FirewallError";
+  }
+}
+
+export class Gate2Error extends Error {
+  constructor(kind: ArtifactKind) {
+    super(`Blocked: ${kind} goes out to another person and needs your explicit approval.`);
+    this.name = "Gate2Error";
+  }
+}
+
+export const OUTWARD_KINDS: ArtifactKind[] = ["reply_email", "reply_whatsapp", "reply_linkedin", "reply_slack", "offer_doc"];
+export const GRADUATABLE_KINDS: ArtifactKind[] = ["crm_update", "archive_cold_pitch", "meeting_brief"];
+
+export function isDryRun(): boolean {
+  return process.env.DRY_RUN !== "false";
+}
+
+const GMAIL_MODIFY = /^users\/me\/messages\/[A-Za-z0-9_-]+\/modify$/;
+const GMAIL_DRAFT = /^users\/me\/drafts\/[A-Za-z0-9_-]+$/;
+
+/**
+ * Every call to a Gmail mailbox. Reading and saving drafts are free. Sending is drafts.send of a draft
+ * the owner pressed Send on, once its undo window is over (engine/sending.ts marks it "sending"), with
+ * DRY_RUN off. Nothing else can send: no messages.send, no MCP path, no send without a press.
+ */
+export function assertGmailRequest(store: Store, method: string, path: string, body?: unknown) {
+  if (method === "GET") return;
+  if (method === "POST" && path === "users/me/drafts/send") {
+    const draftId = (body as { id?: unknown } | undefined)?.id;
+    const due = store.gmailSends?.some((s) => s.state === "sending" && s.draftId === draftId && s.sendAt <= Date.now());
+    if (due && !isDryRun()) return;
+    log(store, "guard_block", `Gmail: send of draft ${String(draftId)} blocked${isDryRun() ? " while DRY_RUN is on" : ", no Send press waiting for it"}`);
+    throw new Gate2Error("reply_email");
+  }
+  if (method === "POST" && path === "users/me/drafts") return;
+  // Labels on one message: only the owner's own labels (Label_…), never Inbox, Unread, Spam, Trash or other
+  // system labels, so this cannot archive, mark read or delete anything.
+  if (method === "POST" && GMAIL_MODIFY.test(path)) {
+    const b = (body ?? {}) as { addLabelIds?: unknown; removeLabelIds?: unknown };
+    const ids = [b.addLabelIds ?? [], b.removeLabelIds ?? []];
+    const keys = Object.keys(b);
+    if (ids.every(Array.isArray) && ids.flat().length > 0 && ids.flat().every((l) => typeof l === "string" && /^Label_[A-Za-z0-9_]+$/.test(l)) && keys.every((k) => k === "addLabelIds" || k === "removeLabelIds")) return;
+    log(store, "guard_block", `Gmail: label change on ${path} blocked, only the owner's own labels may change`);
+    throw new Gate2Error("reply_email");
+  }
+  if (method === "PUT" && GMAIL_DRAFT.test(path) && !path.endsWith("/send")) return;
+  log(store, "guard_block", `Gmail: ${method} ${path} blocked, Imprint only saves drafts`);
+  throw new Gate2Error("reply_email");
+}
+
+const SLACK_READ = new Set(["conversations.list", "conversations.history", "conversations.info", "conversations.members", "users.info", "search.messages", "auth.test"]);
+
+export function assertSlackRequest(store: Store, method: string) {
+  if (SLACK_READ.has(method)) return;
+  if (method === "chat.postMessage" && !isDryRun()) return;
+  // Disconnect: Slack forgets the owner's grant (sends nothing to anyone).
+  if (method === "auth.revoke") return;
+  log(store, "guard_block", `Slack: ${method} blocked${method === "chat.postMessage" ? " while DRY_RUN is on" : ""}`);
+  throw new Gate2Error("reply_slack");
+}
+
+const MATRIX_ROOM = "/_matrix/client/v3/rooms/[^/]+";
+
+/**
+ * Every call the backend makes to the inbox's Matrix server. Reading, accepting the bridges'
+ * invites and saving the sync filter are free; a message into a bridged room is the only
+ * outward write, and only once DRY_RUN is off (the caller has the user's Send press).
+ */
+export function assertMatrixRequest(store: Store, method: string, path: string) {
+  const p = path.split("?")[0];
+  if (method === "GET") return;
+  if (method === "POST" && new RegExp(`^${MATRIX_ROOM}/join$`).test(p)) return;
+  if (method === "POST" && /^\/_matrix\/client\/v3\/user\/[^/]+\/filter$/.test(p)) return;
+  if (method === "PUT" && new RegExp(`^${MATRIX_ROOM}/send/m\\.room\\.message/[^/]+$`).test(p) && !isDryRun()) return;
+  log(store, "guard_block", `Matrix: ${method} ${p} blocked${p.includes("/send/") ? " while DRY_RUN is on" : ""}`);
+  throw new Gate2Error("reply_whatsapp");
+}
+
+/** The bridges' API: connect/disconnect accounts, search people, open a chat. Never messages. */
+export function assertBridgeRequest(store: Store, method: string, path: string) {
+  const p = path.split("?")[0];
+  if (method === "GET") return;
+  if (method === "POST" && /^\/_matrix\/provision\/v3\/(login\/start\/[^/]+|login\/step\/[^/]+\/[^/]+\/[^/]+|logout\/[^/]+|search_users)$/.test(p)) return;
+  // Opening a chat with a contact (the owner pressed it): makes the room, sends nothing.
+  if (method === "POST" && /^\/_matrix\/provision\/v3\/create_dm\/[^/]+$/.test(p)) return;
+  log(store, "guard_block", `Bridge: ${method} ${p} blocked`);
+  throw new Gate2Error("reply_whatsapp");
+}
+
+export function assertGmailDraft(store: Store, artifact: Artifact, auth: Authorization | null) {
+  if (artifact.kind !== "reply_email") throw new Error(`${artifact.kind} can't go into Gmail Drafts`);
+  assertGate2(store, artifact, auth);
+}
+
+export function assertWorkScope(store: Store, person: Person, what: string) {
+  if (person.scope !== "work") {
+    log(store, "guard_block", `Firewall: ${what} for ${person.displayName} blocked (personal)`);
+    throw new FirewallError();
+  }
+}
+
+export type Authorization =
+  | { kind: "user_approval"; userId: string }
+  | { kind: "zero_touch"; pattern: ShadowPattern };
+
+export function assertGate2(store: Store, artifact: Artifact, auth: Authorization | null) {
+  const outward = OUTWARD_KINDS.includes(artifact.kind);
+  if (auth?.kind === "user_approval") return;
+  if (auth?.kind === "zero_touch") {
+    const p = auth.pattern;
+    const ok = outward
+      ? p.graduatedZeroTouch && p.userExplicitlyEnabledOutward && p.patternKey === artifact.shadowPatternKey
+      : p.graduatedZeroTouch && p.reversible && GRADUATABLE_KINDS.includes(artifact.kind) && p.patternKey === artifact.shadowPatternKey;
+    if (ok) return;
+  }
+  log(store, "guard_block", `Gate 2: ${artifact.kind} held, no approval`);
+  throw new Gate2Error(artifact.kind);
+}
+
+function senderKeys(signal: RawSignal): string[] {
+  const out: string[] = [];
+  if (signal.from.email) out.push(signal.from.email.toLowerCase());
+  if (signal.from.phone) out.push(signal.from.phone);
+  if (signal.from.linkedin) out.push(signal.from.linkedin.toLowerCase());
+  return out;
+}
+
+export function matchNever(store: Store, signal: RawSignal): NeverRule | null {
+  const senders = senderKeys(signal);
+  const domain = signal.from.email?.split("@")[1]?.toLowerCase();
+  const text = `${signal.subject ?? ""} ${signal.text}`.toLowerCase();
+  for (const rule of store.neverRules) {
+    const pattern = rule.pattern.toLowerCase();
+    if (rule.matchType === "sender" && senders.includes(pattern)) return rule;
+    if (rule.matchType === "domain" && domain === pattern) return rule;
+    if (rule.matchType === "channel_topic") {
+      const [channel, ...words] = pattern.split(":");
+      if (channel === signal.channel && words.join(":").split("|").some((w) => text.includes(w))) return rule;
+    }
+  }
+  return null;
+}
+
+export function activeLoopFor(store: Store, personId: string): Loop | undefined {
+  return store.loops.find((l) => l.personId === personId && ACTIVE_STATES.includes(l.state));
+}
+
+export function assertSingleActiveLoop(store: Store, personId: string) {
+  const n = store.loops.filter((l) => l.personId === personId && ACTIVE_STATES.includes(l.state)).length;
+  if (n > 1) throw new Error(`Invariant broken: ${n} active loops for one person`);
+}
+
+export async function executeOnce<T>(store: Store, artifact: Artifact, run: () => Promise<T> | T): Promise<T | null> {
+  if (artifact.executedAt) {
+    log(store, "guard_block", `Idempotency: ${artifact.idempotencyKey} already executed`);
+    return null;
+  }
+  artifact.executedAt = now(store);
+  try {
+    return await run();
+  } catch (err) {
+    artifact.executedAt = undefined;
+    throw err;
+  }
+}

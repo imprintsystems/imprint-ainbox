@@ -1,0 +1,12 @@
+{
+  "extends": "./tsconfig.json",
+  "compilerOptions": {
+    "noEmit": false,
+    "declaration": true,
+    "emitDeclarationOnly": true,
+    "rootDir": "src",
+    "outDir": "../web/src/api-types"
+  },
+  "include": [],
+  "files": ["src/engine/view.ts", "src/engine/types.ts", "src/engine/assist.ts", "src/engine/filters.ts", "src/lib/api-types.ts"]
+}

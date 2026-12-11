@@ -1,0 +1,11 @@
+import type { DebugKind, Store } from "@/engine/types";
+export declare function emptyStore(): Store;
+export declare function ensureLivePatterns(store: Store): void;
+export declare function liveStore(): Store;
+export declare function goLive(): Store;
+export declare function setStoreLoader(load: () => Store | null): void;
+export declare function db(): Store;
+export declare function replaceStore(next: Store): void;
+export declare function now(store: Store): number;
+export declare function id(prefix: string): string;
+export declare function log(store: Store, kind: DebugKind, text: string): void;

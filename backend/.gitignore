@@ -1,0 +1,11 @@
+node_modules/
+dist/
+coverage/
+.env
+.env.local
+*.log
+# Local data never goes in git: it holds messages and account sessions.
+data/
+*.db
+*.db-wal
+*.db-shm

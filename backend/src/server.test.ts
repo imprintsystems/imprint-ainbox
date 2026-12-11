@@ -1,0 +1,127 @@
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import { afterAll, describe, expect, it } from "vitest";
+import { OwnerAuth } from "@/auth/owner";
+import { buildApp } from "./server";
+
+const web = mkdtempSync(join(tmpdir(), "ainbox-web-"));
+writeFileSync(join(web, "index.html"), "<!doctype html><title>Imprint</title>");
+writeFileSync(join(web, "app.js"), "console.log(1)");
+
+const auth = new OwnerAuth(new DatabaseSync(":memory:"));
+const app = buildApp({ auth, webDist: web });
+afterAll(() => app.close());
+
+const cookieFrom = (setCookie: string | string[] | undefined) => String(Array.isArray(setCookie) ? setCookie[0] : setCookie).split(";")[0];
+const login = (body: Record<string, string>, headers: Record<string, string> = {}) => app.inject({ method: "POST", url: "/auth/login", headers: { "content-type": "application/json", ...headers }, payload: body });
+const NEW = { login: "ana", password: "a long passphrase" };
+
+describe("the front door", () => {
+  it("answers health and serves the web app without signing in", async () => {
+    expect((await app.inject({ method: "GET", url: "/health" })).json()).toMatchObject({ ok: true });
+    expect((await app.inject({ method: "GET", url: "/" })).body).toContain("<title>Imprint</title>");
+    expect((await app.inject({ method: "GET", url: "/app.js" })).body).toBe("console.log(1)");
+    expect((await app.inject({ method: "GET", url: "/people/123" })).body).toContain("<title>Imprint</title>");
+  });
+
+  it("keeps the API, keys and /me closed without a session", async () => {
+    expect((await app.inject({ method: "GET", url: "/api/state" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/me" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/me/keys" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/nope" })).statusCode).toBe(401);
+    expect((await app.inject({ method: "GET", url: "/api/state", headers: { cookie: "ainbox_session=made-up" } })).statusCode).toBe(401);
+  });
+
+  it("refuses a wrong login or password", async () => {
+    expect((await login({ login: "admin", password: "nope" })).statusCode).toBe(401);
+    expect((await login({ login: "root", password: "admin" })).statusCode).toBe(401);
+  });
+
+  it("signs in with admin/admin, then allows nothing but changing them", async () => {
+    const r = await login({ login: "admin", password: "admin" });
+    expect(r.statusCode).toBe(200);
+    expect(r.json()).toEqual({ login: "admin", mustChange: true });
+    expect(String(r.headers["set-cookie"])).toMatch(/HttpOnly; SameSite=Lax/);
+    expect(String(r.headers["set-cookie"])).not.toMatch(/Secure/);
+    const cookie = cookieFrom(r.headers["set-cookie"]);
+    expect((await app.inject({ method: "GET", url: "/me", headers: { cookie } })).json()).toEqual({ login: "admin", mustChange: true });
+    const blocked = await app.inject({ method: "GET", url: "/api/state", headers: { cookie } });
+    expect(blocked.statusCode).toBe(403);
+    expect(blocked.json().mustChange).toBe(true);
+    expect((await app.inject({ method: "POST", url: "/me/keys", headers: { cookie } })).statusCode).toBe(403);
+
+    const weak = await app.inject({ method: "POST", url: "/auth/password", headers: { cookie }, payload: { current: "admin", login: "ana", password: "admin" } });
+    expect(weak.statusCode).toBe(400);
+    const wrong = await app.inject({ method: "POST", url: "/auth/password", headers: { cookie }, payload: { current: "nope", ...NEW } });
+    expect(wrong.json().error).toMatch(/current password/);
+
+    // A second browser signed in as admin/admin loses its session when the first one changes them.
+    const other = cookieFrom((await login({ login: "admin", password: "admin" })).headers["set-cookie"]);
+    const ok = await app.inject({ method: "POST", url: "/auth/password", headers: { cookie }, payload: { current: "admin", ...NEW } });
+    expect(ok.json()).toEqual({ login: "ana", mustChange: false });
+    expect((await app.inject({ method: "GET", url: "/me", headers: { cookie: other } })).statusCode).toBe(401);
+
+    const state = await app.inject({ method: "GET", url: "/api/state", headers: { cookie } });
+    expect(state.statusCode).toBe(200);
+    expect(state.json()).toMatchObject({ onboarded: false, bridges: { configured: false } });
+    expect((await login({ login: "admin", password: "admin" })).statusCode).toBe(401);
+  });
+
+  it("marks the cookie Secure behind an HTTPS proxy", async () => {
+    const r = await login(NEW, { "x-forwarded-proto": "https" });
+    expect(String(r.headers["set-cookie"])).toMatch(/; Secure/);
+  });
+
+  it("refuses writes from another site's pages", async () => {
+    const cookie = cookieFrom((await login(NEW)).headers["set-cookie"]);
+    const from = (origin: string, host = "inbox.example.org") => app.inject({ method: "POST", url: "/api/rules", headers: { cookie, origin, host, "content-type": "application/json" }, payload: { kind: "never", op: "delete", id: "x" } });
+    expect((await from("https://evil.example")).statusCode).toBe(403);
+    expect((await from("https://inbox.example.org")).statusCode).not.toBe(403);
+    // Behind a proxy that passes the public host along.
+    const proxied = await app.inject({ method: "POST", url: "/api/rules", headers: { cookie, origin: "https://inbox.example.org", host: "127.0.0.1:8080", "x-forwarded-host": "inbox.example.org", "content-type": "application/json" }, payload: { kind: "never", op: "delete", id: "x" } });
+    expect(proxied.statusCode).not.toBe(403);
+  });
+
+  it("makes access keys for /mcp, shown once, and turns them off", async () => {
+    const cookie = cookieFrom((await login(NEW)).headers["set-cookie"]);
+    const made = await app.inject({ method: "POST", url: "/me/keys", headers: { cookie, "content-type": "application/json" }, payload: { name: "Claude Code" } });
+    expect(made.statusCode).toBe(201);
+    const { id, key } = made.json() as { id: string; key: string };
+    expect(key).toMatch(/^imp_/);
+    const list = (await app.inject({ method: "GET", url: "/me/keys", headers: { cookie } })).json().keys;
+    expect(list).toEqual([expect.objectContaining({ id, name: "Claude Code" })]);
+    expect(JSON.stringify(list)).not.toContain(key);
+    const mcp = (k: string) => app.inject({ method: "POST", url: "/mcp", headers: { authorization: `Bearer ${k}`, "content-type": "application/json", accept: "application/json, text/event-stream" }, payload: { jsonrpc: "2.0", id: 1, method: "tools/list" } });
+    expect((await mcp(key)).statusCode).toBe(200);
+    // The session cookie is not a key.
+    expect((await app.inject({ method: "POST", url: "/mcp", headers: { cookie }, payload: {} })).statusCode).toBe(401);
+    await app.inject({ method: "POST", url: `/me/keys/${id}/revoke`, headers: { cookie } });
+    expect((await mcp(key)).statusCode).toBe(401);
+  });
+
+  it("signs out", async () => {
+    const cookie = cookieFrom((await login(NEW)).headers["set-cookie"]);
+    await app.inject({ method: "POST", url: "/auth/logout", headers: { cookie } });
+    expect((await app.inject({ method: "GET", url: "/api/state", headers: { cookie } })).statusCode).toBe(401);
+  });
+
+  it("limits failed sign-in attempts per address", async () => {
+    const fresh = buildApp({ auth: new OwnerAuth(new DatabaseSync(":memory:")) });
+    const codes: number[] = [];
+    for (let i = 0; i < 12; i++) codes.push((await fresh.inject({ method: "POST", url: "/auth/login", payload: { login: "admin", password: "x" } })).statusCode);
+    expect(codes.slice(0, 10).every((c) => c === 401)).toBe(true);
+    expect(codes.slice(10)).toEqual([429, 429]);
+    await fresh.close();
+  });
+
+  it("is open only in development mode, and closed when neither is set", async () => {
+    const dev = buildApp({ auth: null, devNoAuth: true });
+    expect((await dev.inject({ method: "GET", url: "/api/state" })).statusCode).toBe(200);
+    await dev.close();
+    const closed = buildApp({ auth: null });
+    expect((await closed.inject({ method: "GET", url: "/api/state" })).statusCode).toBe(401);
+    await closed.close();
+  });
+});

@@ -1,0 +1,6 @@
+packages:
+  - backend
+  - web
+  - boot
+onlyBuiltDependencies:
+  - esbuild

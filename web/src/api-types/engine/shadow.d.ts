@@ -1,0 +1,10 @@
+import type { Artifact, Payload, Person, ShadowPattern, Store } from "./types";
+export declare const GRADUATION_STREAK = 5;
+export declare function patternFor(store: Store, key: string, scope: Person["scope"]): ShadowPattern | undefined;
+export declare function payloadsMatch(kind: Artifact["kind"], predicted: Payload, actual: Payload): boolean;
+export declare function predict(store: Store, pattern: ShadowPattern, person: Person, payload: Payload): void;
+export declare function score(store: Store, pattern: ShadowPattern, person: Person, kind: Artifact["kind"], actual: Payload): void;
+export declare function graduationText(pattern: ShadowPattern): string;
+export declare function acceptGraduation(store: Store, key: string, scope: Person["scope"]): Promise<void>;
+export declare function declineGraduation(store: Store, key: string, scope: Person["scope"]): void;
+export declare function askAgain(store: Store, key: string, scope: Person["scope"]): void;

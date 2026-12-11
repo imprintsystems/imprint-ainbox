@@ -1,0 +1,83 @@
+import type { RawSignal } from "@/engine/types";
+import type { BridgeName } from "@/config";
+export interface MatrixEvent {
+    type: string;
+    event_id: string;
+    sender: string;
+    origin_server_ts: number;
+    state_key?: string;
+    content: Record<string, unknown>;
+    unsigned?: Record<string, unknown>;
+}
+export interface RoomCache {
+    channel?: BridgeName;
+    dm?: boolean;
+    /** Its recent messages were read once (catch-up for rooms recognised as a chat later). */
+    read?: boolean;
+    /** Room name (groups). */
+    name?: string;
+    members: Record<string, string>;
+    heroes?: string[];
+    joinedCount?: number;
+}
+export declare function decodeLocalpart(s: string): string;
+/** "@whatsapp_33612345678:x" -> { bridge: "whatsapp", remoteId: "33612345678" }; bots and others -> null. */
+export declare function ghostOf(userId: string, server: string): {
+    bridge: BridgeName;
+    remoteId: string;
+} | null;
+export declare const isBridgeBot: (userId: string, server: string) => boolean;
+/** Keep the room cache current from state events (state block and timeline). */
+export declare function applyState(room: RoomCache, events: MatrixEvent[], server: string): void;
+export interface Own {
+    /** Our login id per network (WhatsApp: phone digits; LinkedIn: member id). */
+    remoteIds: Partial<Record<BridgeName, string>>;
+    /** Our own ghosts, learned from the rooms (see ownGhostsOf). */
+    ghosts?: Set<string>;
+}
+export declare function isOwn(userId: string, server: string, own: Own): boolean;
+/**
+ * Our own ghost is in every DM portal of a network; each contact is in one (or a few). A ghost in more
+ * than half of at least 3 DM rooms is us. With fewer DM rooms, only the login id match applies.
+ */
+export declare function ownGhostsOf(rooms: Iterable<RoomCache>, server: string): Set<string>;
+/** The other person of a DM portal, or null for groups, management rooms and unknown rooms. */
+export declare function otherOf(room: RoomCache, server: string, own: Own): string | null;
+export interface ChatRead {
+    channel: BridgeName;
+    /** The key replies are addressed to: phone, LinkedIn id, or "whatsapp-lid-<n>" for hidden numbers. */
+    route: string;
+    signals: RawSignal[];
+}
+/** Who the other person of a DM portal is, and the keys the engine knows them by. */
+export declare function contactOf(room: RoomCache, server: string, own: Own): {
+    other: string;
+    channel: BridgeName;
+    name: string | undefined;
+    phone: string | undefined;
+    linkedin: string | undefined;
+    whatsapp: string | undefined;
+    route: string;
+} | null;
+/** A bridged group: not a DM, and at least one other ghost of its network in it (management rooms have none). */
+export declare function groupOf(roomId: string, room: RoomCache, server: string, own: Own): {
+    channel: BridgeName;
+    name: string;
+    route: string;
+} | null;
+/** Group messages: authors, and whether a message mentions the owner or replies to the owner's message. */
+export declare function signalsFromGroup(roomId: string, room: RoomCache, timeline: MatrixEvent[], opts: {
+    owner: string;
+    server: string;
+    own: Own;
+    since: number;
+    isOwnEvent: (eventId: string) => boolean;
+}): ChatRead | null;
+export declare function signalsFromRoom(roomId: string, room: RoomCache, timeline: MatrixEvent[], opts: {
+    owner: string;
+    server: string;
+    own: Own;
+    since: number;
+}): ChatRead | null;
+/** Replies carry the quoted message as "> <@user> text" lines first. */
+export declare function stripReplyFallback(body: string): string;

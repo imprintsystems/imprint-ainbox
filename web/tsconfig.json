@@ -1,0 +1,26 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["DOM", "DOM.Iterable", "ES2023"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "isolatedModules": true,
+    "resolveJsonModule": true,
+    "types": ["vite/client", "node"],
+    "baseUrl": ".",
+    "paths": {
+      "@/engine/*": ["./src/api-types/engine/*"],
+      "@/db/*": ["./src/api-types/db/*"],
+      "@/integrations/*": ["./src/api-types/integrations/*"],
+      "@/bridges/*": ["./src/api-types/bridges/*"],
+      "@/matrix/*": ["./src/api-types/matrix/*"],
+      "@/config": ["./src/api-types/config"],
+      "@/*": ["./src/*"]
+    }
+  },
+  "include": ["src", "vite.config.ts"]
+}
