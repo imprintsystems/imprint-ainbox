@@ -1,0 +1,174 @@
+//! "Run it here": the inbox on this computer. The bundled runtime (scripts/runtime.ts) holds Node, the
+//! Matrix server, the two bridges and the inbox (boot.mjs, server.js, web/). We start boot with the
+//! paths and four free ports, and it starts and watches the rest, exactly as in the server image.
+//! Only this app knows the launch token, which the inbox turns into its window's cookie: no login,
+//! and nothing else on the computer can use the inbox. When the app goes away, boot's stdin closes
+//! and it stops everything, backend first.
+use std::fs::{self, File, OpenOptions};
+use std::io::Write;
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::{Child, ChildStdin, Command, Stdio};
+use std::time::{Duration, Instant};
+
+pub struct Local {
+    child: Child,
+    stdin: Option<ChildStdin>,
+    pub port: u16,
+    token: String,
+    pub started_at: Instant,
+}
+
+/// What the inbox said on /health.
+pub enum Health {
+    Up { chats: u64 },
+    Starting,
+    Down(String),
+}
+
+fn free_port() -> std::io::Result<u16> {
+    Ok(TcpListener::bind("127.0.0.1:0")?.local_addr()?.port())
+}
+
+fn new_token() -> String {
+    let mut b = [0u8; 32];
+    getrandom::fill(&mut b).expect("the system's random source");
+    b.iter().map(|x| format!("{x:02x}")).collect()
+}
+
+/// The log of everything the background programs print, started afresh when it grows past 20 MB.
+fn log_file(data: &Path) -> std::io::Result<File> {
+    let dir = data.join("logs");
+    fs::create_dir_all(&dir)?;
+    let path = dir.join("runtime.log");
+    if fs::metadata(&path).map(|m| m.len() > 20 * 1024 * 1024).unwrap_or(false) {
+        let _ = fs::rename(&path, dir.join("runtime.old.log"));
+    }
+    OpenOptions::new().create(true).append(true).open(path)
+}
+
+impl Local {
+    /// Start boot. `runtime`: the bundled runtime folder; `data`: where the inbox keeps everything.
+    pub fn start(runtime: &Path, data: &Path, test_mode: bool) -> Result<Local, String> {
+        let bin = runtime.join("bin");
+        let app = runtime.join("app");
+        let node = bin.join("node");
+        if !node.exists() || !app.join("boot.mjs").exists() {
+            return Err(format!("The app's runtime is missing ({}): reinstall Imprint", runtime.display()));
+        }
+        #[cfg(unix)]
+        for name in ["node", "tuwunel", "mautrix-whatsapp", "mautrix-linkedin"] {
+            use std::os::unix::fs::PermissionsExt;
+            // Some package formats drop the executable bit; a read-only bundle simply refuses (and keeps it).
+            let _ = fs::set_permissions(bin.join(name), fs::Permissions::from_mode(0o755));
+        }
+        fs::create_dir_all(data).map_err(|e| format!("Can't create {}: {e}", data.display()))?;
+        let ports: Vec<u16> = (0..4).map(|_| free_port()).collect::<Result<_, _>>().map_err(|e| format!("No free port: {e}"))?;
+        let token = new_token();
+        let mut log = log_file(data).map_err(|e| format!("Can't write the log: {e}"))?;
+        let _ = writeln!(log, "---- {} starting (ports {:?})", now_text(), ports);
+        let mut cmd = Command::new(&node);
+        // Its own process group: if boot itself dies, the programs it started are stopped with the group.
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            cmd.process_group(0);
+        }
+        let mut child = cmd
+            .arg(app.join("boot.mjs"))
+            .current_dir(data)
+            .env("AINBOX_DATA", data)
+            .env("PORT", ports[0].to_string())
+            .env("AINBOX_MATRIX_PORT", ports[1].to_string())
+            .env("AINBOX_WHATSAPP_PORT", ports[2].to_string())
+            .env("AINBOX_LINKEDIN_PORT", ports[3].to_string())
+            .env("AINBOX_NODE_BIN", &node)
+            .env("AINBOX_TUWUNEL_BIN", bin.join("tuwunel"))
+            .env("AINBOX_WHATSAPP_BIN", bin.join("mautrix-whatsapp"))
+            .env("AINBOX_LINKEDIN_BIN", bin.join("mautrix-linkedin"))
+            .env("AINBOX_BACKEND_ENTRY", app.join("server.js"))
+            .env("AINBOX_WEB_DIST", app.join("web"))
+            .env("AINBOX_APP_TOKEN", &token)
+            .env("AINBOX_PARENT_WATCH", "stdin")
+            .env("HOST", "127.0.0.1")
+            .env("NODE_ENV", "production")
+            .env("DRY_RUN", if test_mode { "true" } else { "false" })
+            .stdin(Stdio::piped())
+            .stdout(log.try_clone().map_err(|e| e.to_string())?)
+            .stderr(log)
+            .spawn()
+            .map_err(|e| format!("Couldn't start the inbox: {e}"))?;
+        let stdin = child.stdin.take();
+        // For debugging and the tests: where it runs (never the token).
+        let _ = fs::write(data.join("runtime.json"), format!("{{\"port\":{},\"pid\":{},\"appPid\":{}}}\n", ports[0], child.id(), std::process::id()));
+        Ok(Local { child, stdin, port: ports[0], token, started_at: Instant::now() })
+    }
+
+    /// The address the window opens: the launch token becomes its cookie, then the inbox.
+    pub fn open_url(&self) -> String {
+        format!("http://127.0.0.1:{}/auth/app?token={}", self.port, self.token)
+    }
+
+    /// Still running? (boot restarts its own programs; this is boot itself.)
+    pub fn alive(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// boot died: what it started is orphaned and still holds the databases. Stop the whole group.
+    pub fn clean_up_after_crash(mut self) {
+        kill_group(self.child.id(), true);
+        let _ = self.child.wait();
+        // Programs that ignore SIGTERM get SIGKILL after a few seconds.
+        std::thread::sleep(Duration::from_secs(3));
+        kill_group(self.child.id(), false);
+    }
+
+    pub fn health(&self) -> Health {
+        match ureq::get(&format!("http://127.0.0.1:{}/health", self.port)).timeout(Duration::from_secs(3)).call() {
+            Ok(r) => {
+                let v: serde_json::Value = r.into_json().unwrap_or_default();
+                Health::Up { chats: v["matrix"]["chats"].as_u64().unwrap_or(0) }
+            }
+            Err(ureq::Error::Status(503, _)) => Health::Down("WhatsApp and LinkedIn aren't syncing".into()),
+            Err(ureq::Error::Status(code, _)) => Health::Down(format!("The inbox answered {code}")),
+            Err(_) => Health::Starting,
+        }
+    }
+
+    /// Close boot's stdin (it stops everything in order), wait up to 20 s, then kill it.
+    pub fn stop(mut self) {
+        drop(self.stdin.take());
+        let end = Instant::now() + Duration::from_secs(20);
+        while Instant::now() < end {
+            if !matches!(self.child.try_wait(), Ok(None)) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        kill_group(self.child.id(), false);
+        let _ = self.child.wait();
+    }
+}
+
+#[cfg(unix)]
+fn kill_group(pgid: u32, gentle: bool) {
+    // SAFETY: killpg only sends a signal; a group that is already gone answers ESRCH.
+    unsafe {
+        libc::killpg(pgid as libc::pid_t, if gentle { libc::SIGTERM } else { libc::SIGKILL });
+    }
+}
+
+#[cfg(not(unix))]
+fn kill_group(_pgid: u32, _gentle: bool) {}
+
+pub fn runtime_dir(resources: PathBuf) -> PathBuf {
+    if let Ok(p) = std::env::var("IMPRINT_DESKTOP_RUNTIME") {
+        return PathBuf::from(p);
+    }
+    resources.join("runtime")
+}
+
+fn now_text() -> String {
+    let secs = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_secs()).unwrap_or(0);
+    format!("unix {secs}")
+}

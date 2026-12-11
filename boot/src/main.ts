@@ -86,6 +86,12 @@ async function main() {
   };
   process.on("SIGTERM", () => void stopAll());
   process.on("SIGINT", () => void stopAll());
+  // Started by the desktop app: when the app goes away (quit or crash), its end of our stdin closes.
+  if (process.env.AINBOX_PARENT_WATCH === "stdin") {
+    process.stdin.on("end", () => void stopAll());
+    process.stdin.on("close", () => void stopAll());
+    process.stdin.resume();
+  }
 
   tuwunel.start();
   const deadline = Date.now() + 5 * 60_000;
@@ -111,7 +117,8 @@ async function main() {
   setInterval(names, 10 * 60_000).unref();
 }
 
-if (process.argv[1]?.endsWith("main.ts")) {
+// Run directly (node src/main.ts), or bundled into the desktop app (boot.mjs).
+if (/(main\.ts|boot\.mjs)$/.test(process.argv[1] ?? "")) {
   main().catch((e: Error) => {
     log(`[boot] failed: ${e.message}`);
     process.exit(1);

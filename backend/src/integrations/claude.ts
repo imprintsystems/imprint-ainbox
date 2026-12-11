@@ -70,6 +70,8 @@ function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: s
         resolve(null);
       }
     });
+    // A program that exits before reading its input (wrong path, not logged in) must not crash the inbox.
+    child.stdin?.on("error", () => undefined);
     child.stdin?.end(user);
   });
 }
@@ -97,6 +99,7 @@ function viaCodexCli(system: string, user: string, c: { model?: string; bin?: st
       rmSync(dir, { recursive: true, force: true });
       resolve(answer);
     });
+    child.stdin?.on("error", () => undefined);
     child.stdin?.end(`${system}\n\n---\n\n${user}`);
   });
 }

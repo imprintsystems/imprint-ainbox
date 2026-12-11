@@ -24,6 +24,10 @@ Then set `PUBLIC_URL=https://inbox.example.org` (needed for Slack sign-in and th
 
 **Sending is off by default** (`DRY_RUN=true`): replies stay in Imprint so you can see what it would do. Start with `-e DRY_RUN=false` when you trust it.
 
+## Or on your computer, no server
+
+The desktop app ([desktop/](desktop/)) runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server"). Reaching it from your phone is coming.
+
 ## What's inside
 
 One container, four programs, started and watched by `boot`:
@@ -82,6 +86,7 @@ pnpm --filter @ainbox/web dev       # web app on :5180, talking to that backend
 - `backend/` is the engine and HTTP server (Node 24, Fastify, SQLite). See [backend/README.md](backend/README.md) and [backend/KNOWN_ISSUES.md](backend/KNOWN_ISSUES.md).
 - `web/` is the app (React, Vite, Tailwind). See [web/README.md](web/README.md).
 - `boot/` does the first-start setup and runs the four programs.
+- `desktop/` is the desktop app (Tauri). See [desktop/README.md](desktop/README.md).
 
 ## License
 

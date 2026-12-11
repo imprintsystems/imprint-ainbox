@@ -1,0 +1,20 @@
+{
+  "name": "@ainbox/desktop",
+  "version": "0.1.0",
+  "private": true,
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "scripts": {
+    "runtime": "node scripts/runtime.ts",
+    "dev": "tauri dev",
+    "build": "tauri build",
+    "typecheck": "tsc --noEmit",
+    "test": "cargo test --manifest-path src-tauri/Cargo.toml",
+    "e2e": "node test/e2e.ts"
+  },
+  "devDependencies": {
+    "@tauri-apps/cli": "^2.9.0",
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.0"
+  }
+}

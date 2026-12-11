@@ -125,3 +125,33 @@ describe("the front door", () => {
     await closed.close();
   });
 });
+
+describe("the desktop app's 'run it here': no login, but only its own window", () => {
+  const local = buildApp({ auth: new OwnerAuth(new DatabaseSync(":memory:")), webDist: web, localApp: { token: "launch-token-123", port: 18999 } });
+  afterAll(() => local.close());
+  const H = { host: "127.0.0.1:18999" };
+
+  it("the window's launch token becomes its cookie, then the API answers without any login", async () => {
+    const r = await local.inject({ method: "GET", url: "/auth/app?token=launch-token-123", headers: H });
+    expect(r.statusCode).toBe(302);
+    expect(r.headers.location).toBe("/");
+    expect(String(r.headers["set-cookie"])).toMatch(/HttpOnly; SameSite=Strict/);
+    const cookie = cookieFrom(r.headers["set-cookie"]);
+    expect((await local.inject({ method: "GET", url: "/me", headers: { ...H, cookie } })).json()).toEqual({ login: "this computer", mustChange: false, local: true });
+    expect((await local.inject({ method: "GET", url: "/api/state", headers: { ...H, cookie } })).statusCode).toBe(200);
+    expect((await local.inject({ method: "GET", url: "/api/state", headers: { host: "localhost:18999", cookie } })).statusCode).toBe(200);
+  });
+
+  it("refuses a wrong token, no cookie, and admin/admin (there is no login to use)", async () => {
+    expect((await local.inject({ method: "GET", url: "/auth/app?token=guess", headers: H })).statusCode).toBe(403);
+    expect((await local.inject({ method: "GET", url: "/api/state", headers: H })).statusCode).toBe(401);
+    expect((await local.inject({ method: "GET", url: "/api/state", headers: { ...H, cookie: "ainbox_session=guess" } })).statusCode).toBe(401);
+    expect((await local.inject({ method: "POST", url: "/auth/login", headers: H, payload: { login: "admin", password: "admin" } })).statusCode).toBe(404);
+  });
+
+  it("answers nothing addressed to another name, even with the cookie (DNS rebinding, other machines)", async () => {
+    const cookie = "ainbox_session=launch-token-123";
+    for (const host of ["evil.example:18999", "127.0.0.1:80", "192.168.1.5:18999", ""]) expect((await local.inject({ method: "GET", url: "/api/state", headers: { host, cookie } })).statusCode).toBe(403);
+    expect((await local.inject({ method: "GET", url: "/", headers: { host: "evil.example:18999" } })).statusCode).toBe(403);
+  });
+});

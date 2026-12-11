@@ -1,0 +1,75 @@
+# The desktop app's packages: Linux (.deb, AppImage) and macOS on Apple Silicon (.dmg, unsigned).
+# Run by hand (Actions → desktop → Run workflow) or on a tag v*. The packages are the run's artifacts.
+# Tuwunel (the Matrix server) has no macOS build: the macOS job compiles the same version the server
+# image pins (TUWUNEL_TAG), and caches it.
+name: desktop
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+env:
+  TUWUNEL_TAG: v2.1.0
+
+jobs:
+  linux:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: System libraries for the window and the tray
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: desktop/src-tauri
+      - run: npm install -g pnpm@10.24.0 && pnpm install --frozen-lockfile
+      - name: Runtime (Node, the pinned Matrix server and bridges from the server's images, the inbox)
+        run: node desktop/scripts/runtime.ts linux-x64
+      - name: Check the app runs (virtual display)
+        run: |
+          cargo build --manifest-path desktop/src-tauri/Cargo.toml
+          node desktop/test/e2e.ts
+      - name: Packages
+        working-directory: desktop
+        run: pnpm exec tauri build --bundles deb,appimage
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imprint-linux-x64
+          path: |
+            desktop/src-tauri/target/release/bundle/deb/*.deb
+            desktop/src-tauri/target/release/bundle/appimage/*.AppImage
+
+  macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Tuwunel from source (cached per version)
+        id: tuwunel
+        uses: actions/cache@v4
+        with:
+          path: ~/tuwunel-bin
+          key: tuwunel-${{ env.TUWUNEL_TAG }}-macos-arm64
+      - if: steps.tuwunel.outputs.cache-hit != 'true'
+        run: |
+          brew install llvm
+          git clone --depth 1 --branch "$TUWUNEL_TAG" https://github.com/matrix-construct/tuwunel ~/tuwunel-src
+          cd ~/tuwunel-src && cargo build --release --locked
+          mkdir -p ~/tuwunel-bin && cp target/release/tuwunel ~/tuwunel-bin/
+      - run: npm install -g pnpm@10.24.0 && pnpm install --frozen-lockfile
+      - name: Runtime (Node, the bridges' macOS releases, Tuwunel built above, the inbox)
+        run: AINBOX_TUWUNEL_MACOS=$HOME/tuwunel-bin/tuwunel node desktop/scripts/runtime.ts darwin-arm64
+      - name: Packages (unsigned)
+        working-directory: desktop
+        run: pnpm exec tauri build --bundles app,dmg
+      - uses: actions/upload-artifact@v4
+        with:
+          name: imprint-macos-arm64
+          path: desktop/src-tauri/target/release/bundle/dmg/*.dmg

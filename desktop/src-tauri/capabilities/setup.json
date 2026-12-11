@@ -1,0 +1,7 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "setup",
+  "description": "The setup page bundled with the app (chooser/index.html) calls the app's own commands (setup_state, use_server, run_here). Pages loaded from a server or from the inbox on 127.0.0.1 get no access to the app: there is no remote grant.",
+  "windows": ["main"],
+  "permissions": ["core:default"]
+}

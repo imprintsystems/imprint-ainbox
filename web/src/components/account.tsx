@@ -48,18 +48,20 @@ export function Account({ me }: { me: Me }) {
       <Box title="Signed in">
         <div className="flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div data-login>{me.login}</div>
-            <div className="truncate text-[12px] text-muted">This inbox runs on your own machine</div>
+            <div data-login>{me.local ? "This computer" : me.login}</div>
+            <div className="truncate text-[12px] text-muted">{me.local ? "Runs in the Imprint app: keep it open to get your messages" : "This inbox runs on your own machine"}</div>
           </div>
-          <button onClick={() => void fetch("/auth/logout", { method: "POST" }).then(() => window.location.assign("/"))} className="text-[13px] text-muted hover:text-ink">Sign out</button>
+          {!me.local && <button onClick={() => void fetch("/auth/logout", { method: "POST" }).then(() => window.location.assign("/"))} className="text-[13px] text-muted hover:text-ink">Sign out</button>}
         </div>
       </Box>
 
-      <Box title="Login and password">
-        <div className="px-4 py-3">
-          <ChangeLogin me={me} onDone={() => window.dispatchEvent(new Event(SIGNED_OUT))} />
-        </div>
-      </Box>
+      {!me.local && (
+        <Box title="Login and password">
+          <div className="px-4 py-3">
+            <ChangeLogin me={me} onDone={() => window.dispatchEvent(new Event(SIGNED_OUT))} />
+          </div>
+        </Box>
+      )}
 
       <Box title="Use Imprint from Claude Code">
         <div className="px-4 py-3 text-[13px] text-muted">

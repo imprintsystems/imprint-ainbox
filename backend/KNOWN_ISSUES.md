@@ -12,6 +12,14 @@
 
 Found while moving the engine out of `imprint-inbox` (2026-12-09). Small fixes were made on the way (listed last); the rest is here because it is a bigger change or needs a real account.
 
+## Desktop app (2026-12-11)
+
+- **Verified on Linux** (`desktop/test/e2e.ts`, the real app under a virtual display): first launch "run it here" starts everything, the window opens the inbox with its launch token, no cookie → 401, another Host → 403, a killed background is cleaned up and started again, the app going away stops everything, the next launch goes straight to the inbox, "my server" shows the server's inbox. The chooser page looked at in a browser.
+- **Not verified**: macOS at all (the CI job compiles Tuwunel and packages an unsigned .dmg, never run), the tray menu by hand (Test mode, Start at login, Change setup…, Quit), the packaged .deb/AppImage on another machine, a real login-time start.
+- **Size**: the runtime is ~320 MB unpacked (Tuwunel 146 MB, Node 127 MB, bridges 56 MB).
+- **Test mode is on at first** (nothing is sent), switched in the tray; switching restarts the background (a few seconds).
+- **Windows**: not built (Tuwunel and the bridges have no Windows builds here either).
+
 ## Mail over IMAP and SMTP (2026-12-11)
 
 Replaces the Gmail API (`src/mail/`): any mailbox with its address and password (Gmail: an app password; or Google sign-in with the self-hoster's own OAuth client, XOAUTH2). Settings found like Thunderbird (`autoconfig.ts`), checked with a real IMAP and SMTP login before saving.

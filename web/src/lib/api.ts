@@ -32,6 +32,8 @@ export async function getState(): Promise<Snapshot> {
 export interface Me {
   login: string;
   mustChange: boolean;
+  /** The desktop app's own inbox on this computer: no login, nothing to change. */
+  local?: boolean;
 }
 
 export async function getMe(): Promise<Me | null> {

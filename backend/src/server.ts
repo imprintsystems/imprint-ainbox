@@ -1,6 +1,7 @@
 // The whole inbox behind one port: the web app, the API (after the owner signs in), /mcp for the owner's
 // own tools (with an access key), and background loops that keep the inbox current so drafts are
 // ready before anyone opens the page.
+import { timingSafeEqual } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { Readable } from "node:stream";
@@ -33,7 +34,20 @@ export interface AppOptions {
   devNoAuth?: boolean;
   /** The web app's build (web/dist), served on the same port. */
   webDist?: string | null;
+  /**
+   * Desktop app, "run it here": no login. The app opens /auth/app?token=<token> in its own window,
+   * which turns the token into a cookie; every API call needs it, and every request must be addressed
+   * to this machine on this port (so other websites in a browser can't reach the inbox, not even by
+   * DNS rebinding). Access keys for /mcp still work.
+   */
+  localApp?: { token: string; port: number } | null;
   logger?: boolean;
+}
+
+function sameSecret(given: string | undefined, want: string) {
+  const a = Buffer.from(given ?? "");
+  const b = Buffer.from(want);
+  return a.length === b.length && timingSafeEqual(a, b);
 }
 
 function cookieOf(req: FastifyRequest): string | undefined {
@@ -85,7 +99,9 @@ async function runHandler(handler: Handler, request: FastifyRequest, reply: Fast
 
 export function buildApp(opts: AppOptions): FastifyInstance {
   const { auth } = opts;
-  const open = !auth && !!opts.devNoAuth;
+  const local = opts.localApp ?? null;
+  const open = !auth && !local && !!opts.devNoAuth;
+  const sessionOk = (req: FastifyRequest) => (local ? sameSecret(cookieOf(req), local.token) : !!auth?.sessionValid(cookieOf(req)));
   // Behind the owner's own proxy (HTTPS there): trust its X-Forwarded-* for the client address and https.
   const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024, trustProxy: true });
   const signinLimit = failureLimiter(10, 60_000);
@@ -104,6 +120,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     reply.header("Set-Cookie", `${COOKIE}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${maxAge}${req.protocol === "https" ? "; Secure" : ""}`);
 
   app.addHook("onRequest", async (req, reply) => {
+    if (local) {
+      const host = String(req.headers.host ?? "").toLowerCase();
+      if (host !== `127.0.0.1:${local.port}` && host !== `localhost:${local.port}`) return reply.code(403).send({ error: "Not for this address" });
+    }
     // Writes from a browser must come from our own pages (SameSite=Lax already keeps most cross-site POSTs out).
     if (req.method !== "GET" && req.method !== "HEAD" && req.headers.origin) {
       let host = "";
@@ -123,9 +143,10 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     }
     const guarded = path.startsWith("/api/") || path.startsWith("/me/") || path === "/auth/password";
     if (!guarded) return;
-    if (!auth?.sessionValid(cookieOf(req))) return reply.code(401).send({ error: "Not signed in" });
+    if (!sessionOk(req)) return reply.code(401).send({ error: "Not signed in" });
+    if (local) return;
     // Still admin/admin: only the password change is allowed.
-    if (path !== "/auth/password" && auth.me().mustChange) return reply.code(403).send({ error: "Change the login and password first", mustChange: true });
+    if (path !== "/auth/password" && auth?.me().mustChange) return reply.code(403).send({ error: "Change the login and password first", mustChange: true });
   });
 
   app.get("/health", async (_req, reply) => {
@@ -137,11 +158,20 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   // ---- the owner's sign-in
   app.get("/me", async (req, reply) => {
     if (open) return { login: "dev", mustChange: false };
-    if (!auth?.sessionValid(cookieOf(req))) return reply.code(401).send({ error: "Not signed in" });
-    return auth.me();
+    if (!sessionOk(req)) return reply.code(401).send({ error: "Not signed in" });
+    if (local) return { login: "this computer", mustChange: false, local: true };
+    return auth!.me();
+  });
+
+  // The desktop app's window: its launch token becomes the window's cookie, then the inbox.
+  app.get("/auth/app", async (req, reply) => {
+    if (!local || !sameSecret((req.query as { token?: string }).token, local.token)) return reply.code(403).send({ error: "Not allowed" });
+    reply.header("Set-Cookie", `${COOKIE}=${local.token}; Path=/; HttpOnly; SameSite=Strict`);
+    return reply.redirect("/", 302);
   });
 
   app.post("/auth/login", async (req, reply) => {
+    if (local) return reply.code(404).send({ error: "This inbox runs in the Imprint app on this computer: open it from the app" });
     if (!auth) return reply.code(404).send({ error: "No sign-in in development mode" });
     if (signinLimit.blocked(req.ip)) return reply.code(429).send({ error: "Too many attempts, try again in a minute" });
     const b = (req.body ?? {}) as { login?: unknown; password?: unknown };
@@ -161,7 +191,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   });
 
   app.post("/auth/password", async (req, reply) => {
-    if (!auth) return reply.code(404).send({ error: "No sign-in in development mode" });
+    if (!auth || local) return reply.code(404).send({ error: "No sign-in in development mode" });
     if (signinLimit.blocked(req.ip)) return reply.code(429).send({ error: "Too many attempts, try again in a minute" });
     const b = (req.body ?? {}) as { current?: unknown; login?: unknown; password?: unknown };
     const r = auth.change(String(b.current ?? ""), String(b.login ?? "").trim(), String(b.password ?? ""), cookieOf(req));
@@ -248,7 +278,11 @@ async function main() {
   const devNoAuth = process.env.DEV_NO_AUTH === "true";
   const configured = inboxConfigured();
   if (devNoAuth) console.warn("DEV_NO_AUTH=true: no sign-in, everything is open. Local development only.");
-  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, logger: true });
+  // The desktop app's "run it here": no login, a launch token instead, and only on this machine.
+  const appToken = process.env.AINBOX_APP_TOKEN || null;
+  const port = Number(process.env.PORT ?? 3000);
+  if (appToken && !["127.0.0.1", "localhost"].includes(process.env.HOST ?? "")) throw new Error("AINBOX_APP_TOKEN needs HOST=127.0.0.1: an inbox without login must not be reachable from other machines");
+  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, localApp: appToken ? { token: appToken, port } : null, logger: true });
   // Gmail sends held for Undo when the process stopped did not go out: say so, they stay drafts.
   failInterruptedSends(db());
   // Messages sent from Imprint used to show twice (the chat's own copy came back); keep one.
@@ -272,7 +306,7 @@ async function main() {
   };
   process.on("SIGTERM", shutdown);
   process.on("SIGINT", shutdown);
-  await app.listen({ port: Number(process.env.PORT ?? 3000), host: process.env.HOST ?? "0.0.0.0" });
+  await app.listen({ port, host: process.env.HOST ?? "0.0.0.0" });
 }
 
 if (process.argv[1]?.endsWith("server.ts") || process.argv[1]?.endsWith("server.js")) void main().catch((e: Error) => {
