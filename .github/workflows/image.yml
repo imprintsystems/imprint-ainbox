@@ -1,0 +1,65 @@
+# The server image on GitHub's registry: ghcr.io/imprintsystems/imprint-ainbox, for Intel and ARM
+# machines (the three pinned images in the Dockerfile have both). On a tag v1.2.3 it is published as
+# 1.2.3, 1.2 and latest; run by hand (Actions → image → Run workflow) it is published as edge.
+# The full check (pnpm e2e) runs on the Intel image before anything is pushed.
+name: image
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+  packages: write
+
+env:
+  IMAGE: ghcr.io/${{ github.repository }}
+
+jobs:
+  image:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - run: npm install -g pnpm@10.24.0 && pnpm install --frozen-lockfile
+      - run: pnpm typecheck && pnpm --filter @ainbox/backend --filter @ainbox/web --filter @ainbox/boot test
+
+      - uses: docker/setup-qemu-action@v3
+      - uses: docker/setup-buildx-action@v3
+      - name: Build for this machine and check it (pnpm e2e)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          load: true
+          tags: imprint-ainbox:e2e
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - run: AINBOX_IMAGE=imprint-ainbox:e2e node boot/test/e2e.ts
+
+      - uses: docker/login-action@v3
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - id: meta
+        uses: docker/metadata-action@v5
+        with:
+          images: ${{ env.IMAGE }}
+          tags: |
+            type=semver,pattern={{version}}
+            type=semver,pattern={{major}}.{{minor}}
+            type=raw,value=latest,enable=${{ startsWith(github.ref, 'refs/tags/v') }}
+            type=raw,value=edge,enable=${{ !startsWith(github.ref, 'refs/tags/v') }}
+      - name: Publish (Intel and ARM)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          platforms: linux/amd64,linux/arm64
+          push: true
+          tags: ${{ steps.meta.outputs.tags }}
+          labels: ${{ steps.meta.outputs.labels }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max

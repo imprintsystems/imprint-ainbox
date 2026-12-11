@@ -41,8 +41,13 @@ export interface AppOptions {
    * DNS rebinding). Access keys for /mcp still work.
    */
   localApp?: { token: string; port: number } | null;
+  /** /api/debug (simulations, clock skip, reset of the whole inbox) and /api/webhooks (push a made-up
+   * message): for development and demos only. On with devNoAuth or IMPRINT_DEBUG_ROUTES=true. */
+  debugRoutes?: boolean;
   logger?: boolean;
 }
+
+const DEBUG_ROUTES = new Set(["/api/debug", "/api/webhooks/:source"]);
 
 function sameSecret(given: string | undefined, want: string) {
   const a = Buffer.from(given ?? "");
@@ -219,12 +224,14 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   app.get("/mcp", async (_req, reply) => reply.code(405).header("Allow", "POST").send({ error: "This MCP endpoint is stateless: POST only" }));
 
   // ---- the engine's routes
-  for (const [url, mod] of ROUTES)
+  for (const [url, mod] of ROUTES) {
+    if (DEBUG_ROUTES.has(url) && !opts.debugRoutes && !opts.devNoAuth) continue;
     for (const method of ["GET", "POST"] as const) {
       const handler = mod[method] as Handler | undefined;
       if (!handler) continue;
       app.route({ method, url, handler: async (request, reply) => runHandler(handler, request, reply, request.params as Record<string, string>) });
     }
+  }
 
   // ---- the web app. Unknown paths get index.html so the app's own routing works.
   if (opts.webDist && existsSync(join(opts.webDist, "index.html"))) {
@@ -282,7 +289,7 @@ async function main() {
   const appToken = process.env.AINBOX_APP_TOKEN || null;
   const port = Number(process.env.PORT ?? 3000);
   if (appToken && !["127.0.0.1", "localhost"].includes(process.env.HOST ?? "")) throw new Error("AINBOX_APP_TOKEN needs HOST=127.0.0.1: an inbox without login must not be reachable from other machines");
-  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, localApp: appToken ? { token: appToken, port } : null, logger: true });
+  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, localApp: appToken ? { token: appToken, port } : null, debugRoutes: process.env.IMPRINT_DEBUG_ROUTES === "true", logger: true });
   // Gmail sends held for Undo when the process stopped did not go out: say so, they stay drafts.
   failInterruptedSends(db());
   // Messages sent from Imprint used to show twice (the chat's own copy came back); keep one.

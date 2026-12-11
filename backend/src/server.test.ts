@@ -155,3 +155,27 @@ describe("the desktop app's 'run it here': no login, but only its own window", (
     expect((await local.inject({ method: "GET", url: "/", headers: { host: "evil.example:18999" } })).statusCode).toBe(403);
   });
 });
+
+describe("demo routes (/api/debug resets the whole inbox)", () => {
+  const H = { host: "127.0.0.1:18998" };
+  const on = async (debugRoutes: boolean) => {
+    const a = buildApp({ auth: new OwnerAuth(new DatabaseSync(":memory:")), localApp: { token: "t", port: 18998 }, debugRoutes });
+    const cookie = cookieFrom((await a.inject({ method: "GET", url: "/auth/app?token=t", headers: H })).headers["set-cookie"]);
+    const post = (url: string) => a.inject({ method: "POST", url, headers: { ...H, cookie, "content-type": "application/json" }, payload: {} });
+    const codes = [(await post("/api/debug")).statusCode, (await post("/api/webhooks/whatsapp")).statusCode, (await post("/api/sample")).statusCode];
+    await a.close();
+    return codes;
+  };
+
+  it("are not there unless asked for; the sample workspace stays", async () => {
+    const [debug, webhooks, sample] = await on(false);
+    expect([debug, webhooks]).toEqual([404, 404]);
+    expect(sample).not.toBe(404);
+  });
+
+  it("are there with IMPRINT_DEBUG_ROUTES", async () => {
+    const [debug, webhooks] = await on(true);
+    expect(debug).not.toBe(404);
+    expect(webhooks).not.toBe(404);
+  });
+});
