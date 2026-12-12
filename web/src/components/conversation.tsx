@@ -11,6 +11,7 @@ import { clock, dayLabel, rowTime } from "./time";
 import { AccountChip, accountLabel } from "./gmail-accounts";
 import { threadDividers, useMail } from "./mail";
 import { Icon, SampleTag, Spinner } from "./ui";
+import { Linkify } from "./linkify";
 
 export type OwnChannel = "gmail" | "whatsapp" | "linkedin" | "slack";
 
@@ -131,7 +132,7 @@ export function Bubble({ s, person, earlier, footer, quoted, onReply }: { s: Sig
           <span>{clock(s.occurredAt)}</span>
         </div>
         {s.channel === "granola" && (
-          <button onClick={() => setOpen(!open)} className={`mt-1.5 text-left text-ink/80 ${open ? "" : "line-clamp-3"}`}>{s.rawText}</button>
+          <div onClick={() => setOpen(!open)} className={`mt-1.5 cursor-pointer text-left text-ink/80 ${open ? "" : "line-clamp-3"}`}><Linkify text={s.rawText} /></div>
         )}
       </div>
     );
@@ -147,7 +148,7 @@ export function Bubble({ s, person, earlier, footer, quoted, onReply }: { s: Sig
         {s.subject && s.channel !== "gmail" && <div className={`mb-0.5 text-[13px] font-semibold ${mine ? "text-accent-ink/80" : "text-ink/80"}`}>{s.subject}</div>}
         {quoted && <Quote q={quoted} person={person} mine={mine} />}
         {media.length > 0 && <div className={s.mediaText ? "" : "mb-1.5"}><MediaList media={media} mine={mine} /></div>}
-        {!s.mediaText && <span className={long && !open ? "line-clamp-6" : ""}>{s.rawText}</span>}
+        {!s.mediaText && <span className={long && !open ? "line-clamp-6" : ""}><Linkify text={s.rawText} onDark={!mine} /></span>}
         {long && !s.mediaText && <button onClick={() => setOpen(!open)} className="mt-1 block text-[13px] opacity-70">{open ? "Less" : "More"}</button>}
       </div>
       <div className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-faint">

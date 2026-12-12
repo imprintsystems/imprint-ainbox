@@ -8,6 +8,7 @@ import { AccountChip } from "./gmail-accounts";
 import { Avatar } from "./icons";
 import { LabelChips, useLabels } from "./labels";
 import { Icon } from "./ui";
+import { Linkify } from "./linkify";
 
 const PAGE = 30;
 
@@ -69,7 +70,7 @@ function SenderMail({ sender, onBack, labelsOn }: { sender: NewsletterSender; on
               <span className="min-w-0 flex-1 truncate font-medium">{m.subject || "(no subject)"}</span>
               <span className="tabular shrink-0 text-[12px] text-faint">{when(m.at)}</span>
             </div>
-            <div className={`mt-1 whitespace-pre-line text-[14px] text-muted ${open === m.id ? "" : "line-clamp-2"}`}>{open === m.id ? m.text : m.snippet || m.text}</div>
+            <div className={`mt-1 whitespace-pre-line text-[14px] text-muted ${open === m.id ? "" : "line-clamp-2"}`}>{open === m.id ? <Linkify text={m.text} /> : m.snippet || m.text}</div>
             {labelsOn && (
               <div onClick={(e) => e.stopPropagation()}>
                 <LabelChips id={m.id} shown={labels.labels[m.id] ?? []} all={labels.all} change={(i, l, p) => void labels.change(i, l, p)} mobile={!!onBack} />
