@@ -1,4 +1,5 @@
 import { now } from "@/db/store";
+import { remoteAvailable, remoteView } from "@/remote/remote";
 import { gmailStatus } from "@/mail/accounts";
 import { linkedPeople } from "./links";
 import { sendsView } from "./sending";
@@ -155,6 +156,8 @@ export function snapshot(store: Store) {
       return { ...g, accounts: g.accounts.map((a) => ({ ...a, labels: labelStatus(a.email) })) };
     })(),
     gmailSends: sendsView(store),
+    // Wrong pairing codes typed on a phone, not yet dismissed (desktop app's own inbox only).
+    phoneAlerts: remoteAvailable() ? remoteView().alerts : [],
     slack: slackStatus(),
     // Was "unipile" / "beeperOn" in imprint-inbox: WhatsApp and LinkedIn now come through the inbox's bridges.
     bridges: bridgesStatus(),

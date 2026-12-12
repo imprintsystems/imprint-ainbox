@@ -7,6 +7,7 @@ import { Jobs } from "./jobs";
 import { Memory } from "./memory";
 import { Onboarding } from "./onboarding";
 import { Sidebar, type View } from "./sidebar";
+import { PhoneAlert } from "./phone-alert";
 import { SendBar } from "./send-bar";
 import { Newsletters } from "./newsletters";
 import { FULL } from "@/lib/flags";
@@ -110,7 +111,7 @@ export function App({ me }: { me: Me }) {
 
   if (!FULL)
     return (
-      <Shell mobile={mobile} drawer={drawer} setDrawer={setDrawer} collapsed={collapsed} setCollapsed={setCollapsed} toast={toast} sendBar={<SendBar sends={state.gmailSends ?? []} onChanged={() => void refresh()} />}>
+      <Shell mobile={mobile} drawer={drawer} setDrawer={setDrawer} collapsed={collapsed} setCollapsed={setCollapsed} toast={toast} sendBar={<><SendBar sends={state.gmailSends ?? []} onChanged={() => void refresh()} />{!me.phone && <PhoneAlert alerts={state.phoneAlerts ?? []} onChanged={() => void refresh()} />}</>}>
         {(v1, setV1, searchSignal, onSearch) => {
           const sidebar = <Nav state={state} view={v1} setView={(v) => { setV1(v); setDrawer(false); }} onSearch={onSearch} onCollapse={mobile ? undefined : () => setCollapsed(true)} act={act} />;
           const content =
@@ -201,6 +202,7 @@ export function App({ me }: { me: Me }) {
       )}
 
       {state && <SendBar sends={state.gmailSends ?? []} onChanged={() => void refresh()} />}
+      {state && !me.phone && <PhoneAlert alerts={state.phoneAlerts ?? []} onChanged={() => void refresh()} />}
       {toast && (
         <div className="pointer-events-none fixed inset-x-0 bottom-24 z-40 flex justify-center px-4 md:bottom-8">
           <div className={`rise rounded-full px-4 py-2 text-[14px] shadow-lg ${toast.tone === "learned" ? "bg-ink text-ground" : "bg-warn text-ground"}`}>{toast.text}</div>

@@ -1,14 +1,17 @@
 // Reaching the inbox from the owner's phone (desktop app, "run it here" only).
 //   1. Link: the app gets a link from our relay service; the owner opens it, signs in with Google and
 //      approves; we collect this computer's token (one computer per account).
-//   2. Inbox password: we make the inbox key, lock it with the password (Argon2id) and send only the
-//      locked key to the service. The key and the password key stay here, in backend.db.
-//   3. Relay: one outgoing WebSocket. A phone's hello is checked against the inbox key; each session's
+//   2. The code: the owner chooses 6 digits here. We make the inbox key; both stay here, in backend.db.
+//      The service only learns the key's id (to tell phones a new key needs pairing again).
+//   3. Pairing a phone (CPace, @ainbox/remote): the phone types the code; we accept one attempt every
+//      30 s, whatever phone or session it comes from (kept across restarts), hand the inbox key over
+//      only after a right proof, and warn the owner of every wrong code (here, in the inbox, and by
+//      mail through the service; the warning here is the one a dishonest relay can't hold back).
+//   4. Relay: one outgoing WebSocket. A phone's hello is checked against the inbox key; each session's
 //      frames are its HTTP calls to this inbox (/api/... and /me only), answered like the app's window.
 // Encryption: @ainbox/remote. The relay sees ciphertext only.
 import { hostname } from "node:os";
-import { fromB64, keyIdOf, laptopWelcome, newInboxKey, passwordKey, passwordProblem, toB64, wrapWith, DEFAULT_KDF, type Hello, type KdfParams, type Session, type TunnelRequest, type TunnelResponse } from "@ainbox/remote";
-import { randomBytes } from "node:crypto";
+import { codeProblem, fromB64, keyIdOf, laptopPair, laptopWelcome, newInboxKey, toB64, type Hello, type PairMsg, type Session, type TunnelRequest, type TunnelResponse } from "@ainbox/remote";
 import { kvGet, kvSet } from "@/db/persist";
 
 export interface RemoteState {
@@ -16,14 +19,20 @@ export interface RemoteState {
   token?: string;
   email?: string;
   link?: { code: string; pollSecret: string; url: string; at: number };
-  /** The inbox key, and the key from the password (to lock a new inbox key without asking again). */
+  /** The inbox key, and the owner's 6-digit code for pairing phones. */
   key?: string;
-  pk?: string;
-  salt?: string;
-  kdf?: KdfParams;
+  code?: string;
+  /** The last pairing attempt (one every PAIR_EVERY_MS, from anyone). */
+  lastPairAt?: number;
+  /** Wrong codes typed on a phone, newest first; `seen`: the owner dismissed the warning. */
+  alerts?: { at: number; label: string; seen?: boolean }[];
   phones: { label: string; at: number }[];
   error?: string;
 }
+
+export const PAIR_EVERY_MS = 30_000;
+/** A pairing that doesn't finish within this counts as a wrong code (a guess can't be checked without finishing). */
+const PAIR_FINISH_MS = 60_000;
 
 export type Inject = (method: string, path: string, headers: Record<string, string>, body?: string) => Promise<{ status: number; headers: Record<string, string>; body: Buffer }>;
 
@@ -39,11 +48,12 @@ interface Live {
   retry: number;
   timer?: ReturnType<typeof setTimeout>;
   sessions: Map<string, Session>;
+  pairing: Map<string, { pair: ReturnType<typeof laptopPair>; timer: ReturnType<typeof setTimeout> }>;
   inject: Inject | null;
   stopped: boolean;
 }
 const g = globalThis as unknown as { __remote?: Live };
-const R = (): Live => (g.__remote ??= { state: kvGet<RemoteState>(KV) ?? { relayUrl: defaultRelay(), phones: [] }, ws: null, online: false, retry: 0, sessions: new Map(), inject: null, stopped: false });
+const R = (): Live => (g.__remote ??= { state: kvGet<RemoteState>(KV) ?? { relayUrl: defaultRelay(), phones: [] }, ws: null, online: false, retry: 0, sessions: new Map(), pairing: new Map(), inject: null, stopped: false });
 
 function save() {
   kvSet(KV, R().state);
@@ -61,7 +71,8 @@ export function remoteView() {
     linked: !!s.token,
     email: s.email ?? null,
     linking: s.link && Date.now() - s.link.at < LINK_MS ? { url: s.link.url } : null,
-    hasPassword: !!s.key,
+    hasCode: !!s.code,
+    alerts: (s.alerts ?? []).filter((a) => !a.seen).slice(0, 10),
     connected: r.online,
     phones: s.phones.slice(0, 10),
     error: s.error ?? null,
@@ -109,7 +120,7 @@ async function pollLink() {
         r.state.email = p.email;
         r.state.link = undefined;
         save();
-        if (r.state.key) await uploadKey().then(connect);
+        if (r.state.code) await uploadKeyId().then(connect);
         return;
       }
       if (p.state === "refused") {
@@ -128,42 +139,52 @@ async function pollLink() {
   }
 }
 
-// ---- 2. the inbox password and key
+// ---- 2. the code and the inbox key
 
-async function uploadKey() {
+/** Tell the service which key phones must hold (only its id: the key never leaves this computer). */
+async function uploadKeyId() {
   const s = R().state;
-  if (!s.token || !s.key || !s.pk || !s.salt) return;
-  const wrapped = wrapWith(fromB64(s.pk), fromB64(s.salt), s.kdf ?? DEFAULT_KDF, fromB64(s.key));
-  await service("PUT", "/api/laptop/key", { wrapped });
+  if (!s.token || !s.key || !s.code) return;
+  await service("PUT", "/api/laptop/key", { keyId: keyIdOf(fromB64(s.key)) });
 }
 
-/** Set (or change) the inbox password. The key stays the same: phones already set up keep working. */
-export async function setPassword(password: string) {
-  const problem = passwordProblem(password);
+/** Set (or change) the code. The key stays the same: phones already paired keep working. */
+export async function setCode(code: string) {
+  const problem = codeProblem(code);
   if (problem) throw new Error(problem);
   const r = R();
-  const salt = new Uint8Array(randomBytes(16));
-  const kdf = DEFAULT_KDF;
-  const pk = await passwordKey(password, salt, kdf);
   r.state.key ??= toB64(newInboxKey());
-  r.state.pk = toB64(pk);
-  r.state.salt = toB64(salt);
-  r.state.kdf = kdf;
+  r.state.code = code;
   save();
-  await uploadKey();
+  await uploadKeyId();
   connect();
 }
 
-/** A new inbox key: every phone (a lost one too) has to type the password again. */
+/** A new inbox key: every phone (a lost one too) has to pair again with the code. */
 export async function newKey() {
   const r = R();
-  if (!r.state.pk) throw new Error("Set the inbox password first");
+  if (!r.state.code) throw new Error("Choose the code first");
   r.state.key = toB64(newInboxKey());
   r.state.phones = [];
   save();
   for (const s of r.sessions.keys()) r.ws?.send(JSON.stringify({ t: "refuse", conn: s, why: "new key" }));
   r.sessions.clear();
-  await uploadKey();
+  await uploadKeyId();
+}
+
+/** The owner saw the wrong-code warnings. */
+export function seenAlerts() {
+  const s = R().state;
+  s.alerts = (s.alerts ?? []).map((a) => ({ ...a, seen: true }));
+  save();
+}
+
+/** Someone typed a wrong code (or didn't finish an attempt): warn here, and by mail through the service. */
+function wrongCode(label: string) {
+  const s = R().state;
+  s.alerts = [{ at: Date.now(), label }, ...(s.alerts ?? [])].slice(0, 50);
+  save();
+  void service("POST", "/api/laptop/alert", { label }).catch(() => undefined);
 }
 
 /** Turn phone access off: the account forgets this computer, and we forget the account and key. */
@@ -184,13 +205,15 @@ function disconnect() {
   r.ws = null;
   r.online = false;
   r.sessions.clear();
+  for (const p of r.pairing.values()) clearTimeout(p.timer);
+  r.pairing.clear();
 }
 
 /** Connect when linked and the key is set; reconnect after drops, waiting longer each time. */
 export function connect() {
   const r = R();
   const s = r.state;
-  if (r.stopped || !remoteAvailable() || !s.token || !s.key || (r.ws && r.ws.readyState <= 1)) return;
+  if (r.stopped || !remoteAvailable() || !s.token || !s.key || !s.code || (r.ws && r.ws.readyState <= 1)) return;
   const ws = new WebSocket(`${s.relayUrl.replace(/^http/, "ws")}/ws/laptop`);
   r.ws = ws;
   ws.onopen = () => ws.send(JSON.stringify({ t: "auth", token: s.token }));
@@ -216,9 +239,10 @@ export function connect() {
 
 const ALLOWED = (path: string) => (path.startsWith("/api/") && !path.startsWith("/api/remote") && !path.startsWith("/api/mcp")) || path === "/me";
 
-async function onRelay(ws: WebSocket, raw: string) {
+/** One message from the relay (exported for tests). */
+export async function onRelay(ws: WebSocket, raw: string) {
   const r = R();
-  let m: { t: string; conn?: string; hello?: Hello; data?: string; email?: string };
+  let m: { t: string; conn?: string; hello?: Hello; msg?: PairMsg; data?: string; email?: string };
   try {
     m = JSON.parse(raw);
   } catch {
@@ -233,7 +257,11 @@ async function onRelay(ws: WebSocket, raw: string) {
     return;
   }
   if (!m.conn) return;
-  if (m.t === "closed") return void r.sessions.delete(m.conn);
+  if (m.t === "closed") {
+    r.sessions.delete(m.conn);
+    return;
+  }
+  if (m.t === "pair" && m.msg) return onPair(ws, m.conn, m.msg);
   if (m.t === "hello" && m.hello) {
     try {
       const { welcome, session } = laptopWelcome(fromB64(r.state.key!), m.hello);
@@ -243,7 +271,7 @@ async function onRelay(ws: WebSocket, raw: string) {
       r.state.phones = [{ label, at: Date.now() }, ...r.state.phones.filter((p) => p.label !== label)].slice(0, 10);
       save();
     } catch {
-      ws.send(JSON.stringify({ t: "refuse", conn: m.conn, why: "The inbox password changed: type it again" }));
+      ws.send(JSON.stringify({ t: "refuse", conn: m.conn, why: "This phone isn't paired anymore: type the code again" }));
     }
     return;
   }
@@ -260,6 +288,52 @@ async function onRelay(ws: WebSocket, raw: string) {
     const res = await answer(req);
     // Answers go out in the order they're sealed (the counters), whatever order they finish in.
     ws.send(JSON.stringify({ t: "frame", conn: m.conn, data: session.seal(res) }));
+  }
+}
+
+/**
+ * A phone pairing with the code. hello: one attempt every PAIR_EVERY_MS, from anyone; proof: a wrong
+ * one (or none in time) is a wrong code and warns the owner; a right one gets the inbox key.
+ */
+function onPair(ws: WebSocket, conn: string, msg: PairMsg) {
+  const r = R();
+  const s = r.state;
+  const refuse = (why: string) => ws.send(JSON.stringify({ t: "refuse", conn, why }));
+  if (msg.step === "hello") {
+    if (!s.code || !s.key) return refuse("Choose the code on your computer first");
+    const wait = (s.lastPairAt ?? 0) + PAIR_EVERY_MS - Date.now();
+    if (wait > 0) return refuse(`Wait ${Math.ceil(wait / 1000)} s before trying again`);
+    s.lastPairAt = Date.now();
+    save();
+    let pair: ReturnType<typeof laptopPair>;
+    try {
+      pair = laptopPair(s.code, msg);
+    } catch {
+      return refuse("Pairing failed");
+    }
+    const timer = setTimeout(() => {
+      if (!r.pairing.delete(conn)) return;
+      wrongCode(pair.label || "A phone");
+    }, PAIR_FINISH_MS);
+    const before = r.pairing.get(conn);
+    if (before) clearTimeout(before.timer);
+    r.pairing.set(conn, { pair, timer });
+    ws.send(JSON.stringify({ t: "pair", conn, msg: pair.reply }));
+    return;
+  }
+  if (msg.step === "proof") {
+    const p = r.pairing.get(conn);
+    if (!p) return refuse("Start again");
+    r.pairing.delete(conn);
+    clearTimeout(p.timer);
+    if (!p.pair.check(msg)) {
+      wrongCode(p.pair.label || "A phone");
+      return refuse("That's not the code");
+    }
+    const label = p.pair.label || "Phone";
+    ws.send(JSON.stringify({ t: "pair", conn, msg: p.pair.done(fromB64(s.key!)) }));
+    s.phones = [{ label, at: Date.now() }, ...s.phones.filter((x) => x.label !== label)].slice(0, 10);
+    save();
   }
 }
 
@@ -284,6 +358,7 @@ export function startRemote(inject: Inject) {
 /** For tests. */
 export function resetRemote() {
   disconnect();
+  for (const p of R().pairing.values()) clearTimeout(p.timer);
   g.__remote = undefined;
 }
 

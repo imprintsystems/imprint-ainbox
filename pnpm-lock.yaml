@@ -97,9 +97,6 @@ importers:
       '@noble/hashes':
         specifier: ^2.5.0
         version: 2.5.0
-      hash-wasm:
-        specifier: ^4.13.0
-        version: 4.13.0
     devDependencies:
       '@types/node':
         specifier: ^24.0.0
@@ -1369,9 +1366,6 @@ packages:
   has-symbols@1.1.0:
     resolution: {integrity: sha512-1cDNdwJ2Jaohmb3sg4OmKaMBwuC48sYni5HUw2DvsC8LjGTLK9h+eb1X6RyuOHe4hT0ULCW68iomhjUoKUqlPQ==}
     engines: {node: '>= 0.4'}
-
-  hash-wasm@4.13.0:
-    resolution: {integrity: sha512-GrWl7wsV46fKIXQZB5ebskLZLAmKL6d9RS0fspCxDeQyjoNu1AfTJTMLPOJyfzaQm0ldFiwFN21/w+sE/kgEFQ==}
 
   hasown@2.0.4:
     resolution: {integrity: sha512-T2UbfbBEF32wiepXIsMlTW9+dDYC6wMh/t/vYA4tuOMKqWz/n3vr1NFSxQiyP+zk2mXsoMA/i/7qV6LKut1t1A==}
@@ -3202,8 +3196,6 @@ snapshots:
   graceful-fs@4.2.12: {}
 
   has-symbols@1.1.0: {}
-
-  hash-wasm@4.13.0: {}
 
   hasown@2.0.4:
     dependencies:

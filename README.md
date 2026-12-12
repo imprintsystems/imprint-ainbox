@@ -54,7 +54,7 @@ Or build the image yourself from this repository: `docker build -t ghcr.io/impri
 
 The desktop app ([desktop/](desktop/)) runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server").
 
-**From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose an **inbox password**. Then open inbox.imprintsystems.ai on the phone, sign in, type the inbox password once. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
+**From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose a **6-digit code**. Then open inbox.imprintsystems.ai on the phone, sign in, type the code once. The computer checks it (one try every 30 seconds) and warns you of every wrong one, here and by mail. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
 
 ## What's inside
 

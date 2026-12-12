@@ -140,6 +140,11 @@ export declare function snapshot(store: Store): {
         error?: string;
         sentAt?: number;
     }[];
+    phoneAlerts: {
+        at: number;
+        label: string;
+        seen?: boolean;
+    }[];
     slack: {
         configured: boolean;
         connected: boolean;

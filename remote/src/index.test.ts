@@ -1,52 +1,78 @@
 import { describe, expect, it } from "vitest";
-import { BadHandshake, DEFAULT_KDF, fromB64, keyIdOf, laptopWelcome, newInboxKey, passwordProblem, phoneHello, toB64, unwrapKey, wrapKey, wrapWith, WrongPassword } from "./index";
+import { BadHandshake, codeProblem, fromB64, keyIdOf, laptopPair, laptopWelcome, newInboxKey, phoneHello, phonePair, toB64, WrongCode } from "./index";
 
-// Tests use a cheap Argon2id; one test checks the real cost.
-const FAST = { memoryKiB: 1024, iterations: 1, parallelism: 1 };
+describe("pairing a phone with the 6-digit code", () => {
+  const pair = (laptopCode: string, phoneCode: string, key = newInboxKey()) => {
+    const phone = phonePair(phoneCode, "iPhone · Safari");
+    const laptop = laptopPair(laptopCode, phone.hello);
+    const proof = phone.proof(laptop.reply);
+    const ok = laptop.check(proof);
+    return { phone, laptop, proof, ok, key, done: ok ? laptop.done(key) : null };
+  };
 
-describe("the inbox key and the password", () => {
-  it("only the wrapped key leaves the laptop; the password unwraps it on a phone", async () => {
-    const key = newInboxKey();
-    const { wrapped } = await wrapKey(key, "correct horse battery", FAST);
-    const json = JSON.stringify(wrapped);
-    expect(json).not.toContain(toB64(key));
-    expect(json).not.toContain("correct horse");
-    expect(wrapped.keyId).toBe(keyIdOf(key));
-    expect(await unwrapKey(wrapped, "correct horse battery")).toEqual(key);
+  it("the right code: the laptop sees the proof, then hands the inbox key over, which only the phone opens", () => {
+    const { ok, done, phone, key, laptop } = pair("482913", "482913");
+    expect(ok).toBe(true);
+    expect(laptop.label).toBe("iPhone · Safari");
+    expect(phone.finish(done!)).toEqual(key);
+    expect(JSON.stringify(done)).not.toContain(toB64(key));
   });
 
-  it("a wrong password, or a changed blob, fails cleanly", async () => {
-    const { wrapped } = await wrapKey(newInboxKey(), "correct horse battery", FAST);
-    await expect(unwrapKey(wrapped, "correct horse batterY")).rejects.toBeInstanceOf(WrongPassword);
-    const ct = fromB64(wrapped.ct);
-    ct[0] ^= 1;
-    await expect(unwrapKey({ ...wrapped, ct: toB64(ct) }, "correct horse battery")).rejects.toBeInstanceOf(WrongPassword);
-    await expect(unwrapKey({ ...wrapped, keyId: "0000000000000000" }, "correct horse battery")).rejects.toBeInstanceOf(WrongPassword);
+  it("a wrong code: the laptop refuses, and gives nothing that holds the key", () => {
+    const { ok, laptop } = pair("482913", "482914");
+    expect(ok).toBe(false);
+    expect(() => laptop.done(newInboxKey())).toThrow(WrongCode);
   });
 
-  it("the laptop rewraps a new key with the password key it kept, without asking the password again", async () => {
-    const first = await wrapKey(newInboxKey(), "correct horse battery", FAST);
-    const next = newInboxKey();
-    const again = wrapWith(first.pk, first.salt, FAST, next);
-    expect(await unwrapKey(again, "correct horse battery")).toEqual(next);
+  it("the code never travels, and the same code gives different messages each time", () => {
+    const a = pair("111111", "111111");
+    const b = pair("111111", "111111");
+    const wire = JSON.stringify([a.phone.hello, a.laptop.reply, a.proof, a.done]);
+    expect(wire).not.toContain("111111");
+    expect(a.phone.hello.y).not.toBe(b.phone.hello.y);
+    expect(a.laptop.reply.y).not.toBe(b.laptop.reply.y);
   });
 
-  it("costs what Bitwarden's default does (64 MiB, 3 passes), well under a few seconds here", async () => {
-    const t = Date.now();
-    const { wrapped } = await wrapKey(newInboxKey(), "correct horse battery", DEFAULT_KDF);
-    expect(wrapped).toMatchObject({ memoryKiB: 65536, iterations: 3, parallelism: 1 });
-    expect(Date.now() - t).toBeLessThan(10_000);
-  }, 20_000);
+  it("a relay in the middle without the code can't pose as the laptop", () => {
+    // The relay answers the phone itself, guessing a code: the phone sends its proof, but the relay's
+    // "done" doesn't carry the mac only the real laptop can make.
+    const phone = phonePair("482913", "iPhone");
+    const fake = laptopPair("000000", phone.hello);
+    const proof = phone.proof(fake.reply);
+    expect(fake.check(proof)).toBe(false);
+    const forged = laptopPair("000000", { ...phone.hello });
+    forged.check({ step: "proof", v: 1, sid: phone.hello.sid, mac: toB64(new Uint8Array(32)) });
+    expect(() => phone.finish({ step: "done", v: 1, sid: phone.hello.sid, mac: toB64(new Uint8Array(32)), box: toB64(new Uint8Array(60)), keyId: "x" })).toThrow(WrongCode);
+  });
+
+  it("a changed reply or done is refused", () => {
+    const { phone, done } = pair("482913", "482913");
+    const box = fromB64(done!.box);
+    box[20] ^= 1;
+    expect(() => phone.finish({ ...done!, box: toB64(box) })).toThrow(WrongCode);
+    const other = phonePair("482913", "iPhone");
+    expect(() => other.proof({ step: "reply", v: 1, sid: "another", y: phone.hello.y })).toThrow(BadHandshake);
+    expect(() => laptopPair("482913", { ...other.hello, y: toB64(new Uint8Array(32)) })).toThrow(BadHandshake);
+  });
 
   it.each([
-    ["short", "abc123", /12 characters/],
-    ["one letter", "aaaaaaaaaaaaaa", /different/],
-    ["a classic", "password12345", /easy/],
-    ["fine", "four random words here", null],
-  ])("password %s", (_n, pw, want) => {
-    const p = passwordProblem(pw);
+    ["six digits", "000000", null],
+    ["five", "12345", /6 digits/],
+    ["letters", "12a456", /6 digits/],
+    ["seven", "1234567", /6 digits/],
+  ])("code: %s", (_n, code, want) => {
+    const p = codeProblem(code);
     if (want) expect(p).toMatch(want);
     else expect(p).toBeNull();
+  });
+
+  it("the paired key opens sessions as before", () => {
+    const { phone, done, key } = pair("482913", "482913");
+    const got = phone.finish(done!);
+    const p = phoneHello(got, "iPhone");
+    const l = laptopWelcome(key, p.hello);
+    const s = p.finish(l.welcome);
+    expect(l.session.open(s.seal({ hi: 1 }))).toEqual({ hi: 1 });
   });
 });
 

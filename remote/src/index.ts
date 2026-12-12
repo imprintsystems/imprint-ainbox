@@ -1,12 +1,24 @@
 // End-to-end encryption between the inbox on the owner's laptop and their phones, through a relay
 // that only ever sees ciphertext. Same code in the laptop's backend (Node) and on the website
-// (browser): audited pure-JS primitives (@noble) and Argon2id (hash-wasm).
+// (browser): audited pure-JS primitives (@noble).
 //
-// THE INBOX KEY (Bitwarden-style)
-//   The laptop makes a random 32-byte inbox key S. It never leaves the laptop unwrapped.
-//   The owner's inbox password P -> Argon2id(P, salt; 64 MiB, 3 passes, 1 lane) -> 32-byte KP.
-//   wrapped = AES-256-GCM(KP, nonce, S, aad "ainbox inbox key v1"): only this goes to our server.
-//   A phone gets `wrapped` after signing in, asks P once, unwraps S and keeps it.
+// THE INBOX KEY
+//   The laptop makes a random 32-byte inbox key S. It never reaches our servers. A phone gets it once,
+//   by pairing with the owner's 6-digit code, and keeps it.
+//
+// PAIRING A PHONE (CPace on ristretto255, a balanced PAKE): the code is never sent or stored off the
+// laptop, and what passes through the relay lets nobody test codes offline: each guess has to be a
+// real pairing attempt, which the laptop counts (one every 30 s) and reports to the owner.
+//   G = hash_to_ristretto255(code | sid, DST "ainbox-pair-v1-CPace-ristretto255")   (RFC 9380)
+//   phone -> laptop  hello  { sid, Y_p = y_p·G, label }
+//   laptop -> phone  reply  { sid, Y_l = y_l·G }
+//   both:  K = y·Y_other (refused if the identity), ISK = SHA-512("ainbox pair isk" | sid | K | Y_p | Y_l | label)
+//          k_phone, k_laptop, k_box = HKDF-SHA256(ISK, info "phone" / "laptop" / "box")
+//   phone -> laptop  proof  { sid, mac = HMAC(k_phone, "phone" | sid | Y_p | Y_l) }
+//   laptop: a wrong proof (or none within a minute) is a wrong code. Only after a right one:
+//   laptop -> phone  done   { sid, mac = HMAC(k_laptop, "laptop" | sid | Y_p | Y_l), box = AES-256-GCM(k_box, S) }
+//   The phone checks the laptop's mac (a relay without the code can't make it), opens S, keeps it.
+//   A relay in the middle gets one guess per attempt, like anyone else; it never sees K or S.
 //
 // A SESSION (each time a phone connects)
 //   K_auth = HKDF-SHA256(ikm S, salt "ainbox v1", info "auth").
@@ -20,14 +32,13 @@
 //   Every "a | b" above is length-prefixed (4-byte big-endian length, then the bytes).
 //
 // What the relay sees: who (which account's phone and laptop) and how much, when. Not content.
-// Weak passwords can be guessed offline by whoever holds `wrapped` (us): passwordProblem() sets a floor.
+// The owner chooses the code: a guessable one (123456, a birth year) is the owner's choice to make.
 import { gcm } from "@noble/ciphers/aes.js";
-import { x25519 } from "@noble/curves/ed25519.js";
+import { ristretto255, ristretto255_hasher, x25519 } from "@noble/curves/ed25519.js";
 import { hkdf } from "@noble/hashes/hkdf.js";
 import { hmac } from "@noble/hashes/hmac.js";
-import { sha256 } from "@noble/hashes/sha2.js";
+import { sha256, sha512 } from "@noble/hashes/sha2.js";
 import { randomBytes } from "@noble/hashes/utils.js";
-import { argon2id } from "hash-wasm";
 
 const enc = new TextEncoder();
 const dec = new TextDecoder();
@@ -68,7 +79,7 @@ function sameBytes(a: Uint8Array, b: Uint8Array): boolean {
   return d === 0;
 }
 
-// ---- the inbox key and the password
+// ---- the inbox key
 
 export const KEY_BYTES = 32;
 
@@ -81,70 +92,128 @@ export function keyIdOf(key: Uint8Array): string {
   return [...sha256(join("ainbox key id", key)).subarray(0, 8)].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-export interface WrappedKey {
-  v: 1;
-  kdf: "argon2id";
-  salt: string;
-  memoryKiB: number;
-  iterations: number;
-  parallelism: number;
-  nonce: string;
-  ct: string;
-  keyId: string;
+// ---- pairing a phone with the owner's 6-digit code
+
+/** What a code must look like; null when fine. Any 6 digits: the owner chooses. */
+export function codeProblem(code: string): string | null {
+  return /^\d{6}$/.test(code) ? null : "The code is 6 digits";
 }
 
-export interface KdfParams {
-  memoryKiB: number;
-  iterations: number;
-  parallelism: number;
-}
-export const DEFAULT_KDF: KdfParams = { memoryKiB: 64 * 1024, iterations: 3, parallelism: 1 };
-const WRAP_AAD = utf8("ainbox inbox key v1");
+export type PairHello = { step: "hello"; v: 1; sid: string; y: string; label: string };
+export type PairReply = { step: "reply"; v: 1; sid: string; y: string };
+export type PairProof = { step: "proof"; v: 1; sid: string; mac: string };
+export type PairDone = { step: "done"; v: 1; sid: string; mac: string; box: string; keyId: string };
+export type PairMsg = PairHello | PairReply | PairProof | PairDone;
 
-export class WrongPassword extends Error {
-  constructor() {
-    super("Wrong inbox password");
-    this.name = "WrongPassword";
+export class WrongCode extends Error {
+  constructor(why = "That's not the code") {
+    super(why);
+    this.name = "WrongCode";
   }
 }
 
-/** The key from the password (Argon2id). Kept by the laptop so it can wrap a new inbox key without asking again. */
-export async function passwordKey(password: string, salt: Uint8Array, p: KdfParams = DEFAULT_KDF): Promise<Uint8Array> {
-  return argon2id({ password: password.normalize("NFKC"), salt, memorySize: p.memoryKiB, iterations: p.iterations, parallelism: p.parallelism, hashLength: 32, outputType: "binary" });
+const PAIR_DST = "ainbox-pair-v1-CPace-ristretto255";
+const BOX_AAD = utf8("ainbox inbox key box v1");
+type Point = InstanceType<typeof ristretto255.Point>;
+
+const generator = (code: string, sid: string): Point => ristretto255_hasher.hashToCurve(join("code", code, "sid", sid), { DST: PAIR_DST }) as Point;
+
+/** A fresh secret scalar, never zero. */
+function secretScalar(): bigint {
+  for (;;) {
+    const y = ristretto255_hasher.hashToScalar(randomBytes(64));
+    if (y !== 0n) return y;
+  }
 }
 
-export function wrapWith(pk: Uint8Array, salt: Uint8Array, p: KdfParams, key: Uint8Array): WrappedKey {
-  const nonce = randomBytes(12);
-  return { v: 1, kdf: "argon2id", salt: toB64(salt), ...p, nonce: toB64(nonce), ct: toB64(gcm(pk, nonce, WRAP_AAD).encrypt(key)), keyId: keyIdOf(key) };
-}
-
-/** Wrap the inbox key with the password: a new salt, the default cost. Returns the password key too, for later rewraps. */
-export async function wrapKey(key: Uint8Array, password: string, p: KdfParams = DEFAULT_KDF): Promise<{ wrapped: WrappedKey; pk: Uint8Array; salt: Uint8Array }> {
-  const salt = randomBytes(16);
-  const pk = await passwordKey(password, salt, p);
-  return { wrapped: wrapWith(pk, salt, p, key), pk, salt };
-}
-
-export async function unwrapKey(w: WrappedKey, password: string): Promise<Uint8Array> {
-  if (w.v !== 1 || w.kdf !== "argon2id") throw new Error("This inbox key comes from a newer version of Imprint");
-  const pk = await passwordKey(password, fromB64(w.salt), w);
-  let key: Uint8Array;
+function pointOf(b64: string): Point {
+  let p: Point;
   try {
-    key = gcm(pk, fromB64(w.nonce), WRAP_AAD).decrypt(fromB64(w.ct));
+    p = ristretto255.Point.fromBytes(fromB64(b64));
   } catch {
-    throw new WrongPassword();
+    throw new BadHandshake("malformed pairing message");
   }
-  if (keyIdOf(key) !== w.keyId) throw new WrongPassword();
-  return key;
+  if (p.is0()) throw new BadHandshake("malformed pairing message");
+  return p;
 }
 
-/** What a new inbox password must look like; null when fine. */
-export function passwordProblem(pw: string): string | null {
-  if (pw.length < 12) return "Use at least 12 characters (a few words work well)";
-  if (pw.length > 256) return "That password is too long";
-  if (new Set(pw).size < 6) return "Use more different characters";
-  if (/^(.)\1+$/.test(pw) || /^(0123456789|1234567890|abcdefghijk|password|qwerty)/i.test(pw)) return "That one is too easy to guess";
-  return null;
+function pairKeys(y: bigint, other: Point, sid: string, yP: Uint8Array, yL: Uint8Array, label: string) {
+  const k = other.multiply(y);
+  if (k.is0()) throw new BadHandshake("malformed pairing message");
+  const isk = sha512(join("ainbox pair isk", sid, k.toBytes(), yP, yL, label));
+  const derive = (info: string) => hkdf(sha256, isk, undefined, utf8(info), 32);
+  return {
+    phoneMac: hmac(sha256, derive("phone"), join("phone", sid, yP, yL)),
+    laptopMac: hmac(sha256, derive("laptop"), join("laptop", sid, yP, yL)),
+    box: derive("box"),
+  };
+}
+
+/**
+ * Phone side of pairing: send `hello`; give the laptop's reply to `proof()` and send what it returns;
+ * give the laptop's done to `finish()`, which returns the inbox key (or throws WrongCode).
+ */
+export function phonePair(code: string, label: string) {
+  const sid = toB64(randomBytes(12));
+  const y = secretScalar();
+  const yP = generator(code, sid).multiply(y).toBytes();
+  const lbl = label.slice(0, 80);
+  const hello: PairHello = { step: "hello", v: 1, sid, y: toB64(yP), label: lbl };
+  let keys: ReturnType<typeof pairKeys> | null = null;
+  return {
+    hello,
+    proof(r: PairReply): PairProof {
+      if (r.step !== "reply" || r.v !== 1 || r.sid !== sid) throw new BadHandshake("not an answer to this pairing");
+      const other = pointOf(r.y);
+      keys = pairKeys(y, other, sid, yP, other.toBytes(), lbl);
+      return { step: "proof", v: 1, sid, mac: toB64(keys.phoneMac) };
+    },
+    finish(d: PairDone): Uint8Array {
+      if (!keys || d.step !== "done" || d.v !== 1 || d.sid !== sid) throw new BadHandshake("not an answer to this pairing");
+      // Only the laptop that knows the code can make this mac (not a relay in the middle).
+      if (!sameBytes(keys.laptopMac, fromB64(d.mac))) throw new WrongCode("The computer didn't prove it knows the code");
+      const raw = fromB64(d.box);
+      let key: Uint8Array;
+      try {
+        key = gcm(keys.box, raw.subarray(0, 12), BOX_AAD).decrypt(raw.subarray(12));
+      } catch {
+        throw new WrongCode("The inbox key didn't open");
+      }
+      if (key.length !== KEY_BYTES || keyIdOf(key) !== d.keyId) throw new WrongCode("The inbox key didn't open");
+      return key;
+    },
+  };
+}
+
+/**
+ * Laptop side of pairing, for one phone's hello: send `reply`; `check(proof)` says whether the phone
+ * knew the code; only then `done(inboxKey)` gives the message that hands the key over.
+ */
+export function laptopPair(code: string, h: PairHello) {
+  if (h.step !== "hello" || h.v !== 1 || typeof h.sid !== "string" || !h.sid || h.sid.length > 64) throw new BadHandshake("unknown version");
+  const lbl = String(h.label ?? "").slice(0, 80);
+  const phone = pointOf(h.y);
+  const y = secretScalar();
+  const yL = generator(code, h.sid).multiply(y).toBytes();
+  const keys = pairKeys(y, phone, h.sid, phone.toBytes(), yL, lbl);
+  let proven = false;
+  return {
+    label: lbl,
+    reply: { step: "reply", v: 1, sid: h.sid, y: toB64(yL) } as PairReply,
+    check(p: PairProof): boolean {
+      proven = p?.step === "proof" && p.v === 1 && p.sid === h.sid && typeof p.mac === "string" && sameBytes(keys.phoneMac, fromB64(p.mac));
+      return proven;
+    },
+    done(inboxKey: Uint8Array): PairDone {
+      if (!proven) throw new WrongCode();
+      const nonce = randomBytes(12);
+      const ct = gcm(keys.box, nonce, BOX_AAD).encrypt(inboxKey);
+      const box = new Uint8Array(12 + ct.length);
+      box.set(nonce);
+      box.set(ct, 12);
+      return { step: "done", v: 1, sid: h.sid, mac: toB64(keys.laptopMac), box: toB64(box), keyId: keyIdOf(inboxKey) };
+    },
+  };
 }
 
 // ---- sessions
@@ -303,7 +372,7 @@ export type Tunneled = TunnelRequest | TunnelResponse;
 
 // ---- what the relay carries (plain JSON on its WebSocket; `data` is a sealed frame or a handshake)
 
-export type RelayToLaptop = { t: "hello"; conn: string; hello: Hello } | { t: "frame"; conn: string; data: string } | { t: "closed"; conn: string } | { t: "ready"; email: string };
-export type LaptopToRelay = { t: "auth"; token: string } | { t: "welcome"; conn: string; welcome: Welcome } | { t: "frame"; conn: string; data: string } | { t: "refuse"; conn: string; why: string };
-export type RelayToPhone = { t: "welcome"; welcome: Welcome } | { t: "frame"; data: string } | { t: "refused"; why: string } | { t: "laptop-off"; name: string; lastSeenAt: number | null } | { t: "no-laptop" };
-export type PhoneToRelay = { t: "hello"; hello: Hello } | { t: "frame"; data: string };
+export type RelayToLaptop = { t: "hello"; conn: string; hello: Hello } | { t: "pair"; conn: string; msg: PairMsg } | { t: "frame"; conn: string; data: string } | { t: "closed"; conn: string } | { t: "ready"; email: string };
+export type LaptopToRelay = { t: "auth"; token: string } | { t: "pair"; conn: string; msg: PairMsg } | { t: "welcome"; conn: string; welcome: Welcome } | { t: "frame"; conn: string; data: string } | { t: "refuse"; conn: string; why: string };
+export type RelayToPhone = { t: "welcome"; welcome: Welcome } | { t: "pair"; msg: PairMsg } | { t: "frame"; data: string } | { t: "refused"; why: string } | { t: "laptop-off"; name: string; lastSeenAt: number | null } | { t: "no-laptop" };
+export type PhoneToRelay = { t: "hello"; hello: Hello } | { t: "pair"; msg: PairMsg } | { t: "frame"; data: string };

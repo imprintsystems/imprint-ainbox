@@ -1,6 +1,6 @@
 // Memory → Account → Your phone (desktop app's own inbox): link this computer to an Imprint account,
-// choose the inbox password, see the phones, sign them out, turn it off. The phone then opens the
-// inbox on the website, signs in with Google and types the inbox password once.
+// choose the 6-digit code, see the phones, sign them out, turn it off. The phone then opens the inbox
+// on the website, signs in with Google and types the code once to pair (the code never leaves here).
 import { useCallback, useEffect, useState } from "react";
 
 interface Remote {
@@ -8,7 +8,7 @@ interface Remote {
   linked: boolean;
   email: string | null;
   linking: { url: string } | null;
-  hasPassword: boolean;
+  hasCode: boolean;
   connected: boolean;
   phones: { label: string; at: number }[];
   error: string | null;
@@ -18,34 +18,42 @@ interface Remote {
 const input = "w-full rounded-lg border border-line bg-sunk px-2.5 py-1.5 text-[13px] text-ink outline-none focus:border-ink";
 const button = "rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground disabled:opacity-40";
 
-function PasswordForm({ change, onSaved }: { change: boolean; onSaved: (r: Remote) => void }) {
-  const [pw, setPw] = useState("");
-  const [again, setAgain] = useState("");
+function CodeForm({ change, onSaved }: { change: boolean; onSaved: (r: Remote) => void }) {
+  const [code, setCode] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (pw !== again) return setError("The two passwords are different");
     setBusy(true);
     setError(null);
-    const res = await fetch("/api/remote/password", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pw }) });
+    const res = await fetch("/api/remote/code", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ code }) });
     const body = (await res.json().catch(() => ({}))) as Remote & { error?: string };
     setBusy(false);
     if (!res.ok) return setError(body.error ?? "Couldn't save");
-    setPw("");
-    setAgain("");
+    setCode("");
     onSaved(body);
   };
   return (
-    <form onSubmit={(e) => void save(e)} className="mt-2.5 space-y-2" data-inbox-password>
+    <form onSubmit={(e) => void save(e)} className="mt-2.5 space-y-2" data-pair-code>
       <p className="text-[12px]">
-        {change ? "A new inbox password. Phones already set up keep working." : "Choose an inbox password. Your phone asks for it once. We never see it, and we can't read your inbox without it, so we can't reset it either: if you forget it, choose a new one here."}
+        {change
+          ? "A new code. Phones already paired keep working."
+          : "Choose a 6-digit code. A phone types it once to pair. It stays on this computer: our relay never sees it. Each try is checked here, one every 30 seconds, and you're warned of every wrong one."}
       </p>
-      <input type="password" value={pw} onChange={(e) => setPw(e.target.value)} placeholder="Inbox password (12 characters or more)" autoComplete="new-password" className={input} name="inbox-password" />
-      <input type="password" value={again} onChange={(e) => setAgain(e.target.value)} placeholder="Again" autoComplete="new-password" className={input} name="inbox-password-again" />
-      <button disabled={busy || !pw || !again} className={button}>
-        {busy ? "Locking the key…" : "Save"}
-      </button>
+      <input
+        value={code}
+        onChange={(e) => setCode(e.target.value.replace(/\D/g, "").slice(0, 6))}
+        inputMode="numeric"
+        autoComplete="off"
+        placeholder="6 digits"
+        className={`${input} tabular max-w-[140px] tracking-[0.3em]`}
+        name="pair-code"
+      />
+      <div>
+        <button disabled={busy || code.length !== 6} className={button}>
+          {busy ? "Saving…" : "Save"}
+        </button>
+      </div>
       {error && <p className="text-[12px] text-warn">{error}</p>}
     </form>
   );
@@ -83,7 +91,7 @@ export function PhoneAccess() {
     <div className="px-4 py-3 text-[13px] text-muted" data-phone-access>
       {!r.linked && (
         <>
-          Open your inbox on your phone, wherever you are, while this computer is on. Everything between them is encrypted with your inbox password: our relay passes it along but can't read it.
+          Open your inbox on your phone, wherever you are, while this computer is on. Everything between them is end-to-end encrypted: our relay passes it along but can't read it.
           <div className="mt-2.5">
             {r.linking ? (
               <p className="text-[12px]" data-linking>
@@ -100,13 +108,13 @@ export function PhoneAccess() {
           </div>
         </>
       )}
-      {r.linked && !r.hasPassword && (
+      {r.linked && !r.hasCode && (
         <>
           Linked to {r.email}. One last step:
-          <PasswordForm change={false} onSaved={setR} />
+          <CodeForm change={false} onSaved={setR} />
         </>
       )}
-      {r.linked && r.hasPassword && (
+      {r.linked && r.hasCode && (
         <>
           <div className="flex items-center gap-2" data-phone-ready>
             <span className={`h-2 w-2 rounded-full ${r.connected ? "bg-good" : "bg-faint"}`} />
@@ -117,7 +125,7 @@ export function PhoneAccess() {
             <a href={r.website} target="_blank" rel="noreferrer" className="text-ink underline">
               {r.website.replace(/^https?:\/\//, "")}
             </a>
-            , sign in as {r.email} and type your inbox password once.
+            , sign in as {r.email} and type your code once.
           </p>
           {r.phones.length > 0 && (
             <ul className="mt-2 space-y-0.5 text-[12px]" data-phones>
@@ -130,7 +138,7 @@ export function PhoneAccess() {
           )}
           <div className="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[12px]">
             <button onClick={() => setChanging((c) => !c)} className="text-faint hover:text-ink">
-              Change the inbox password
+              Change the code
             </button>
             <button onClick={() => setConfirm("new-key")} className="text-faint hover:text-ink">
               Sign every phone out
@@ -139,10 +147,10 @@ export function PhoneAccess() {
               Turn off
             </button>
           </div>
-          {changing && <PasswordForm change onSaved={(x) => (setR(x), setChanging(false))} />}
+          {changing && <CodeForm change onSaved={(x) => (setR(x), setChanging(false))} />}
           {confirm && (
             <div className="mt-2 text-[12px]">
-              {confirm === "new-key" ? "Every phone, a lost one too, will need the inbox password again." : "Your phones can't reach this inbox anymore, and your account forgets this computer."}{" "}
+              {confirm === "new-key" ? "Every phone, a lost one too, will need to pair again with the code." : "Your phones can't reach this inbox anymore, and your account forgets this computer."}{" "}
               <button onClick={() => void act(confirm)} className="text-warn underline">
                 {confirm === "new-key" ? "Sign them out" : "Turn off"}
               </button>{" "}
