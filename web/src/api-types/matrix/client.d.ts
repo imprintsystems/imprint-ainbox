@@ -1,4 +1,4 @@
-import type { Store } from "@/engine/types";
+import { type Store } from "@/engine/types";
 import { type BridgeName } from "@/config";
 import { type MatrixEvent, type RoomCache } from "./rooms";
 interface SyncState {
@@ -63,8 +63,17 @@ export interface SyncIo {
     messages(roomId: string): Promise<MatrixEvent[]>;
     /** A user's global display name (GET /profile/{id}/displayname). */
     profileName?(userId: string): Promise<string | undefined>;
+    /** The owner's own ghosts when known for sure (WhatsApp: from the bridge, see bridges/own.ts). */
+    ownGhosts?(): string[];
 }
 export declare function applySync(store: Store, state: SyncState, resp: SyncResponse, remoteIds: Partial<Record<BridgeName, string>>, io: SyncIo): Promise<string[]>;
+/**
+ * Group messages read before the owner's own ghost was known (a new inbox: the bridge makes the group
+ * rooms before enough one-to-one chats show which ghost is the owner) were kept as someone else's,
+ * under the owner's own name. They become the owner's; a group whose last message is the owner's own
+ * no longer waits for a reply. Cheap when there is nothing to repair.
+ */
+export declare function repairOwnMessages(store: Store, ghosts: Set<string>): number;
 /** Runs for the life of the process. */
 export declare function syncForever(signal: AbortSignal): Promise<void>;
 export {};

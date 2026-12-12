@@ -203,3 +203,30 @@ describe("after an update that keeps photos and quoted replies", () => {
     expect(asked).toEqual(["!dm"]);
   });
 });
+
+describe("the owner's own messages in WhatsApp groups", () => {
+  const me = `@whatsapp_lid-63063055167606:${S}`;
+  const anna = `@whatsapp_lid-111:${S}`;
+  const group = { members: { [OWNER]: "Owner", [me]: "Manu", [anna]: "Anna" }, channel: "whatsapp" as const, dm: false, name: "Climbing" };
+
+  it("known from the bridge, they are the owner's from the first read, before any one-to-one chat", async () => {
+    const state = { since: null, rooms: { "!g": { ...group, members: { ...group.members } } } };
+    await applySync(store, state, { next_batch: "b1", rooms: { join: { "!g": { timeline: { events: [msg("$1", anna, "Sunday?"), msg("$2", me, "I'm in")] } } } } }, {}, { ...io, ownGhosts: () => [me] });
+    expect(store.signals.map((s) => [s.rawText, s.direction, s.author ?? null])).toEqual([["Sunday?", "inbound", "Anna"], ["I'm in", "outbound", null]]);
+  });
+
+  it("read before the owner was known, they are fixed once the owner is, and the group stops waiting for a reply", async () => {
+    const state = { since: null, rooms: { "!g": { ...group, members: { ...group.members } } } };
+    await applySync(store, state, { next_batch: "b1", rooms: { join: { "!g": { timeline: { events: [msg("$1", anna, "Sunday?"), msg("$2", me, "I'm in")] } } } } }, {}, io);
+    expect(store.signals.find((s) => s.rawText === "I'm in")).toMatchObject({ direction: "inbound", author: "Manu" });
+    const person = store.people.find((p) => p.group)!;
+    // Taken for someone else's message, "I'm in" made the group wait for a reply.
+    expect(store.loops.find((l) => l.personId === person.id)).toMatchObject({ state: "ready", triggerType: "inbound_push" });
+    await applySync(store, state, { next_batch: "b2" }, {}, { ...io, ownGhosts: () => [me] });
+    const mine = store.signals.find((s) => s.rawText === "I'm in")!;
+    expect(mine.direction).toBe("outbound");
+    expect(mine.author).toBeUndefined();
+    expect(mine.authorId).toBeUndefined();
+    expect(store.loops[0].state).toBe("dismissed");
+  });
+});

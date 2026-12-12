@@ -5,12 +5,13 @@ import { randomUUID } from "node:crypto";
 import { assertMatrixRequest } from "@/db/guards";
 import { kvGet, kvSet } from "@/db/persist";
 import { db, log } from "@/db/store";
-import { ingest, looksUnnamed } from "@/engine/stitcher";
-import type { Loop, Person, Store } from "@/engine/types";
+import { dropEchoedSends, ingest, looksUnnamed } from "@/engine/stitcher";
+import { ACTIVE_STATES, type Loop, type Person, type Store } from "@/engine/types";
 import { inboxConfig, type BridgeName } from "@/config";
 import { finishPull, openOrClose } from "@/integrations/pipeline";
 import { ownRemoteIds } from "@/bridges/login";
 import { savedNameOf } from "@/bridges/names";
+import { ownWhatsAppLid } from "@/bridges/own";
 import { normPhone } from "@/engine/stitcher";
 import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
 
@@ -151,6 +152,8 @@ export interface SyncIo {
   messages(roomId: string): Promise<MatrixEvent[]>;
   /** A user's global display name (GET /profile/{id}/displayname). */
   profileName?(userId: string): Promise<string | undefined>;
+  /** The owner's own ghosts when known for sure (WhatsApp: from the bridge, see bridges/own.ts). */
+  ownGhosts?(): string[];
 }
 
 /** Contacts whose global profile was already asked for (once per process). */
@@ -186,6 +189,8 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     if (r.summary?.["m.joined_member_count"] !== undefined) room.joinedCount = r.summary["m.joined_member_count"];
   }
   const own: Own = { remoteIds, ghosts: ownGhostsOf(Object.values(state.rooms), server) };
+  for (const g of io.ownGhosts?.() ?? []) own.ghosts!.add(g);
+  repairOwnMessages(store, own.ghosts!);
   // A contact renamed by the bridge (names from the phone's contacts arrive after the chats). Seen on a real
   // account: the DM room kept the number as the member name while the contact's global profile had the name.
   for (const room of Object.values(state.rooms)) {
@@ -294,6 +299,34 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
   return touched;
 }
 
+/**
+ * Group messages read before the owner's own ghost was known (a new inbox: the bridge makes the group
+ * rooms before enough one-to-one chats show which ghost is the owner) were kept as someone else's,
+ * under the owner's own name. They become the owner's; a group whose last message is the owner's own
+ * no longer waits for a reply. Cheap when there is nothing to repair.
+ */
+export function repairOwnMessages(store: Store, ghosts: Set<string>): number {
+  if (!ghosts.size) return 0;
+  const touched = new Set<string>();
+  for (const s of store.signals) {
+    if (s.direction !== "inbound" || !s.authorId || !ghosts.has(s.authorId)) continue;
+    s.direction = "outbound";
+    delete s.author;
+    delete s.authorId;
+    delete s.toYou;
+    touched.add(s.personId);
+  }
+  for (const personId of touched) {
+    const last = store.signals.filter((s) => s.personId === personId).reduce((a, b) => (b.occurredAt >= a.occurredAt ? b : a));
+    const loop = store.loops.find((l) => l.personId === personId && ACTIVE_STATES.includes(l.state));
+    if (last.direction === "outbound" && loop?.triggerType === "inbound_push" && !loop.handoff) loop.state = "dismissed";
+  }
+  // A message sent from Imprint whose echo was taken for someone else's: now the same message twice.
+  if (touched.size) dropEchoedSends(store);
+  if (touched.size) log(store, "ingest", `WhatsApp/LinkedIn: your own messages in ${touched.size} groups were shown as someone else's, fixed`);
+  return touched.size;
+}
+
 /** Runs for the life of the process. */
 export async function syncForever(signal: AbortSignal) {
   if (status.running) return;
@@ -311,6 +344,10 @@ export async function syncForever(signal: AbortSignal) {
       const resp = await mx<SyncResponse>(store, "GET", `/_matrix/client/v3/sync?${q}`, undefined, LONG_POLL_MS + 30_000);
       await applySync(store, state, resp, own, {
         join: (roomId) => mx(store, "POST", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/join`, {}).then(() => undefined),
+        ownGhosts: () => {
+          const lid = ownWhatsAppLid();
+          return lid ? [`@whatsapp_lid-${lid}:${inboxConfig().serverName}`] : [];
+        },
         profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
         messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${MESSAGES_FILTER}`).then((r) => r.chunk),
       });
