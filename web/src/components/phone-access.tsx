@@ -5,6 +5,7 @@ import { useCallback, useEffect, useState } from "react";
 
 interface Remote {
   available: boolean;
+  account: { email: string } | null;
   linked: boolean;
   email: string | null;
   linking: { url: string } | null;
@@ -89,7 +90,13 @@ export function PhoneAccess() {
   if (!r?.available) return null;
   return (
     <div className="px-4 py-3 text-[13px] text-muted" data-phone-access>
-      {!r.linked && (
+      {!r.linked && r.account && (
+        <>
+          Open your inbox on your phone, wherever you are, while this computer is on. Everything between them is end-to-end encrypted: our relay passes it along but can't read it. Your account: {r.account.email}.
+          <CodeForm change={false} onSaved={setR} />
+        </>
+      )}
+      {!r.linked && !r.account && (
         <>
           Open your inbox on your phone, wherever you are, while this computer is on. Everything between them is end-to-end encrypted: our relay passes it along but can't read it.
           <div className="mt-2.5">

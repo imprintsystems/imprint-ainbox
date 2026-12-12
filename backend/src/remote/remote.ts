@@ -1,4 +1,7 @@
-// Reaching the inbox from the owner's phone (desktop app, "run it here" only).
+// The desktop app's account, and reaching the inbox from the owner's phone ("run it here" only).
+//   0. First launch: create an account (Google, on the website; the computer isn't linked) or skip it,
+//      then optionally give an email for our news. The account's token links the computer later,
+//      when the owner chooses the code for phone access, without signing in again.
 //   1. Link: the app gets a link from our relay service; the owner opens it, signs in with Google and
 //      approves; we collect this computer's token (one computer per account).
 //   2. The code: the owner chooses 6 digits here. We make the inbox key; both stay here, in backend.db.
@@ -28,6 +31,14 @@ export interface RemoteState {
   alerts?: { at: number; label: string; seen?: boolean }[];
   phones: { label: string; at: number }[];
   error?: string;
+  /** The account made at first launch: its email, and the token that links this computer later. */
+  account?: { email: string; token: string };
+  signup?: { code: string; pollSecret: string; url: string; at: number };
+  /** First launch: the account screen was skipped; the email screen was answered (or passed). */
+  accountSkipped?: boolean;
+  emailDone?: boolean;
+  /** An email given for our news that couldn't reach the service yet: sent again later. */
+  pendingEmail?: string;
 }
 
 export const PAIR_EVERY_MS = 30_000;
@@ -62,10 +73,22 @@ function save() {
 /** Phone access exists only in the desktop app's own inbox (no login there; the phone gets in with the inbox key). */
 export const remoteAvailable = () => !!process.env.AINBOX_APP_TOKEN;
 
+/** Which first-launch screen to show: the account, the email for our news, or none. */
+export function accountStep(): "account" | "email" | null {
+  if (!remoteAvailable()) return null;
+  const s = R().state;
+  if (s.account) return null;
+  if (!s.accountSkipped) return "account";
+  return s.emailDone ? null : "email";
+}
+
 export function remoteView() {
   const r = R();
   const s = r.state;
   return {
+    account: s.account ? { email: s.account.email } : null,
+    signingUp: s.signup && Date.now() - s.signup.at < LINK_MS ? { url: s.signup.url } : null,
+    accountStep: accountStep(),
     available: remoteAvailable(),
     relayUrl: s.relayUrl,
     linked: !!s.token,
@@ -139,6 +162,94 @@ async function pollLink() {
   }
 }
 
+// ---- 0. the account (first launch)
+
+export async function startSignup(): Promise<{ url: string }> {
+  const r = R();
+  const out = await service<{ code: string; pollSecret: string; url: string }>("POST", "/api/signup/start", { name: hostname() || "Computer" }).catch((e: Error & { status?: number }) => {
+    throw e.status ? e : new Error("Couldn't reach Imprint's service. Check your connection, or skip for now.");
+  });
+  r.state.signup = { ...out, at: Date.now() };
+  r.state.error = undefined;
+  save();
+  void pollSignup();
+  return { url: out.url };
+}
+
+async function pollSignup() {
+  const r = R();
+  while (r.state.signup && Date.now() - r.state.signup.at < LINK_MS && !r.state.account) {
+    await new Promise((res) => setTimeout(res, POLL_MS));
+    const su = r.state.signup;
+    if (!su) return;
+    try {
+      const p = await service<{ state: string; token?: string; email?: string }>("POST", "/api/signup/poll", { code: su.code, pollSecret: su.pollSecret });
+      if (p.state === "done" && p.token) {
+        r.state.account = { email: p.email ?? "", token: p.token };
+        r.state.email ??= p.email;
+        r.state.signup = undefined;
+        save();
+        return;
+      }
+    } catch (e) {
+      if ((e as { status?: number }).status === 404) {
+        r.state.signup = undefined;
+        save();
+        return;
+      }
+    }
+  }
+}
+
+/** "I don't want to connect nor receive emails": the email screen comes next. */
+export function skipAccount() {
+  const r = R();
+  r.state.accountSkipped = true;
+  r.state.signup = undefined;
+  save();
+}
+
+/** The email screen: an email for our news, or none (empty). Kept here and sent later if the service can't be reached. */
+export async function giveEmail(email: string) {
+  const r = R();
+  const e = email.trim();
+  if (e && (e.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e))) throw new Error("That doesn't look like an email address");
+  r.state.emailDone = true;
+  if (e) r.state.pendingEmail = e;
+  save();
+  await sendPendingEmail();
+}
+
+async function sendPendingEmail() {
+  const r = R();
+  const e = r.state.pendingEmail;
+  if (!e) return;
+  try {
+    await service("POST", "/api/subscribe", { email: e });
+    r.state.pendingEmail = undefined;
+    save();
+  } catch (err) {
+    // Refused (not an email): drop it. Unreachable: try again later.
+    const status = (err as { status?: number }).status;
+    if (status && status >= 400 && status < 500 && status !== 429) {
+      r.state.pendingEmail = undefined;
+      save();
+    }
+  }
+}
+
+/** Phone access with the account made at first launch: link this computer with its token (no second sign-in). */
+async function linkWithAccount() {
+  const r = R();
+  const a = r.state.account;
+  if (r.state.token || !a) return;
+  const out = await service<{ token: string; email: string }>("POST", "/api/link/account", { accountToken: a.token, name: hostname() || "Computer" });
+  r.state.token = out.token;
+  r.state.email = out.email;
+  r.state.error = undefined;
+  save();
+}
+
 // ---- 2. the code and the inbox key
 
 /** Tell the service which key phones must hold (only its id: the key never leaves this computer). */
@@ -153,6 +264,8 @@ export async function setCode(code: string) {
   const problem = codeProblem(code);
   if (problem) throw new Error(problem);
   const r = R();
+  // Signed up at first launch: choosing the code is what turns phone access on.
+  await linkWithAccount();
   r.state.key ??= toB64(newInboxKey());
   r.state.code = code;
   save();
@@ -192,7 +305,9 @@ export async function turnOff() {
   const r = R();
   if (r.state.token) await service("DELETE", "/api/laptop").catch(() => undefined);
   disconnect();
-  r.state = { relayUrl: r.state.relayUrl, phones: [] };
+  // The account and the first-launch answers stay: only phone access is turned off.
+  const { account, accountSkipped, emailDone, pendingEmail } = r.state;
+  r.state = { relayUrl: r.state.relayUrl, phones: [], account, accountSkipped, emailDone, pendingEmail };
   save();
 }
 
@@ -346,19 +461,37 @@ async function answer(req: TunnelRequest): Promise<TunnelResponse> {
   return { t: "res", id: req.id, status: out.status, headers: { "content-type": out.headers["content-type"] ?? "application/json" }, body: toB64(new Uint8Array(out.body)) };
 }
 
+let emailRetry: ReturnType<typeof setInterval> | undefined;
+
 /** At start (server.ts): how to answer the phone's calls, and connect if phone access is on. */
 export function startRemote(inject: Inject) {
   const r = R();
   r.inject = inject;
   r.stopped = false;
   if (r.state.link) void pollLink();
+  if (r.state.signup) void pollSignup();
+  void sendPendingEmail();
+  if (!emailRetry) emailRetry = setInterval(() => void sendPendingEmail(), 10 * 60_000).unref();
   connect();
+}
+
+/** For tests: a first launch with nothing answered, or with an account. */
+export function forgetAccountForTests() {
+  const s = R().state;
+  for (const k of ["account", "signup", "accountSkipped", "emailDone", "pendingEmail", "token", "email", "code", "key"] as const) delete s[k];
+  save();
+}
+export function setAccountForTests(account: { email: string; token: string }) {
+  R().state.account = account;
+  save();
 }
 
 /** For tests. */
 export function resetRemote() {
   disconnect();
   for (const p of R().pairing.values()) clearTimeout(p.timer);
+  if (emailRetry) clearInterval(emailRetry);
+  emailRetry = undefined;
   g.__remote = undefined;
 }
 

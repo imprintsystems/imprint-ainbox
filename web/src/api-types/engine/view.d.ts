@@ -145,6 +145,7 @@ export declare function snapshot(store: Store): {
         label: string;
         seen?: boolean;
     }[];
+    accountStep: "email" | "account" | null;
     slack: {
         configured: boolean;
         connected: boolean;

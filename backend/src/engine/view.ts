@@ -1,5 +1,5 @@
 import { now } from "@/db/store";
-import { remoteAvailable, remoteView } from "@/remote/remote";
+import { accountStep, remoteAvailable, remoteView } from "@/remote/remote";
 import { gmailStatus } from "@/mail/accounts";
 import { linkedPeople } from "./links";
 import { sendsView } from "./sending";
@@ -158,6 +158,8 @@ export function snapshot(store: Store) {
     gmailSends: sendsView(store),
     // Wrong pairing codes typed on a phone, not yet dismissed (desktop app's own inbox only).
     phoneAlerts: remoteAvailable() ? remoteView().alerts : [],
+    // First launch of the desktop app: the account screen, then (if skipped) the email screen.
+    accountStep: accountStep(),
     slack: slackStatus(),
     // Was "unipile" / "beeperOn" in imprint-inbox: WhatsApp and LinkedIn now come through the inbox's bridges.
     bridges: bridgesStatus(),

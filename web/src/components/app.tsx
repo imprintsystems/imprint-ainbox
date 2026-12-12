@@ -7,6 +7,7 @@ import { Jobs } from "./jobs";
 import { Memory } from "./memory";
 import { Onboarding } from "./onboarding";
 import { Sidebar, type View } from "./sidebar";
+import { AccountSetup } from "./account-setup";
 import { PhoneAlert } from "./phone-alert";
 import { SendBar } from "./send-bar";
 import { Newsletters } from "./newsletters";
@@ -97,6 +98,8 @@ export function App({ me }: { me: Me }) {
   }, []);
 
   if (!state) return <div className="min-h-dvh" />;
+  // The desktop app's first launch: the account, or the email for our news, before anything else.
+  if (state.accountStep && !me.phone) return <AccountSetup step={state.accountStep} onChanged={() => void refresh()} />;
   if (state && !state.onboarded && !onboarding) setOnboarding(true);
   if (!state.onboarded || onboarding)
     return (

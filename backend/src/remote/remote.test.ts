@@ -115,3 +115,89 @@ describe("pairing a phone with the code", () => {
     expect(alerts).toEqual([]);
   });
 });
+
+describe("the account at first launch", () => {
+  /** A fake relay: answers by path; records what it was asked. */
+  function fakeRelay(answer: (path: string, body: Record<string, unknown>) => { status?: number; json: unknown } | "down") {
+    const asked: { path: string; body: Record<string, unknown> }[] = [];
+    vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+      const path = new URL(url).pathname;
+      const body = init?.body ? (JSON.parse(String(init.body)) as Record<string, unknown>) : {};
+      asked.push({ path, body });
+      const a = answer(path, body);
+      if (a === "down") throw new Error("connect ECONNREFUSED");
+      return new Response(JSON.stringify(a.json), { status: a.status ?? 200, headers: { "content-type": "application/json" } });
+    });
+    return asked;
+  }
+
+  beforeEach(() => {
+    // A fresh first launch: nothing answered yet.
+    remote.resetRemote();
+    remote.forgetAccountForTests();
+  });
+
+  it("asks for the account first; signing up keeps the account and its token, without linking the computer", async () => {
+    let approved = false;
+    const asked = fakeRelay((path) =>
+      path === "/api/signup/start" ? { json: { code: "abc", pollSecret: "s", url: "https://inbox.example/signup?code=abc" } } : path === "/api/signup/poll" ? { json: approved ? { state: "done", token: "acct-token", email: "ana@example.com" } : { state: "pending" } } : { json: {} },
+    );
+    expect(remote.accountStep()).toBe("account");
+    expect(await remote.startSignup()).toEqual({ url: "https://inbox.example/signup?code=abc" });
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(remote.accountStep()).toBe("account");
+    approved = true;
+    await vi.advanceTimersByTimeAsync(2_000);
+    expect(remote.accountStep()).toBeNull();
+    expect(remote.remoteView()).toMatchObject({ account: { email: "ana@example.com" }, linked: false });
+    expect(JSON.stringify(remote.remoteView())).not.toContain("acct-token");
+    expect(asked.some((a) => a.path === "/api/link/account")).toBe(false);
+  });
+
+  it("choosing the code later links the computer with the account's token, no second sign-in; turning phone access off keeps the account", async () => {
+    remote.setAccountForTests({ email: "ana@example.com", token: "acct-token" });
+    const asked = fakeRelay((path) => (path === "/api/link/account" ? { json: { token: "laptop-token", email: "ana@example.com" } } : { json: {} }));
+    await remote.setCode("482913");
+    expect(asked.find((a) => a.path === "/api/link/account")?.body).toMatchObject({ accountToken: "acct-token" });
+    expect(remote.remoteView()).toMatchObject({ linked: true, hasCode: true, email: "ana@example.com" });
+    await remote.turnOff();
+    expect(remote.remoteView()).toMatchObject({ linked: false, account: { email: "ana@example.com" } });
+    expect(remote.accountStep()).toBeNull();
+  });
+
+  it("a second computer on the same account: phone access says so, the code isn't kept", async () => {
+    remote.setAccountForTests({ email: "ana@example.com", token: "acct-token" });
+    fakeRelay((path) => (path === "/api/link/account" ? { status: 409, json: { error: "Imprint isn't supported on multiple computers yet: your inbox already runs on another computer" } } : { json: {} }));
+    await expect(remote.setCode("482913")).rejects.toThrow(/multiple computers/);
+    expect(remote.remoteView()).toMatchObject({ linked: false, hasCode: false });
+  });
+
+  it("skipping: then the email screen; no email sends nothing; the app opens", async () => {
+    const asked = fakeRelay(() => ({ json: {} }));
+    remote.skipAccount();
+    expect(remote.accountStep()).toBe("email");
+    await remote.giveEmail("");
+    expect(remote.accountStep()).toBeNull();
+    expect(asked).toEqual([]);
+  });
+
+  it("an email for our news reaches the service; if it's unreachable, it's kept and sent later", async () => {
+    let down = true;
+    const asked = fakeRelay((path) => (down ? "down" : path === "/api/subscribe" ? { json: { ok: true } } : { json: {} }));
+    remote.skipAccount();
+    await expect(remote.giveEmail("not an email")).rejects.toThrow(/email address/);
+    expect(remote.accountStep()).toBe("email");
+    await remote.giveEmail("ana@example.com");
+    expect(remote.accountStep()).toBeNull();
+    expect(asked.filter((a) => a.path === "/api/subscribe")).toHaveLength(1);
+    down = false;
+    remote.resetRemote(); // the app starts again: kept, and sent
+    remote.startRemote(async () => ({ status: 200, headers: {}, body: Buffer.from("") }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.filter((a) => a.path === "/api/subscribe").map((a) => a.body)).toEqual([{ email: "ana@example.com" }, { email: "ana@example.com" }]);
+    remote.resetRemote();
+    remote.startRemote(async () => ({ status: 200, headers: {}, body: Buffer.from("") }));
+    await vi.advanceTimersByTimeAsync(0);
+    expect(asked.filter((a) => a.path === "/api/subscribe")).toHaveLength(2);
+  });
+});
