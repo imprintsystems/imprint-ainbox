@@ -10,11 +10,13 @@ On a Linux server or computer with Docker (and its Compose plugin: `curl -fsSL h
 mkdir imprint-inbox && cd imprint-inbox
 curl -fsSLO https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/compose.yaml
 curl -fsSL https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/.env.example -o .env
-nano .env              # optional: every setting is explained in the file
+nano .env              # optional: the port (AINBOX_PORT, 8080), and every other setting explained
 docker compose up -d
 ```
 
-Open http://localhost:8080 and sign in with **admin** / **admin**. You'll be asked to choose your own login and password before anything else. Do this right after starting it: until you do, anyone who can reach the page could do it first.
+Open http://<server ip>:8080 (or the port you chose) and sign in with **admin** / **admin**. You'll be asked to choose your own login and password before anything else. Do this right after starting it: until you do, anyone who can reach the page could do it first.
+
+That address is plain HTTP: your password and messages cross the network unencrypted. Fine at home or over a VPN; for the open internet, use HTTPS (below).
 
 Everything Imprint keeps is in `./data` in that folder (chats, drafts, what it learned, your sign-ins to each app). Back it up to keep it; delete it to start over.
 
@@ -27,9 +29,9 @@ Everything Imprint keeps is in `./data` in that folder (chats, drafts, what it l
 
 **Sending is off at first** (`DRY_RUN=true` in `.env`): replies stay in Imprint so you can see what it would do. Set `DRY_RUN=false` and run `docker compose up -d` when you trust it.
 
-### Reach it from anywhere
+### HTTPS with your own domain
 
-The inbox listens on this machine only (port 8080). Point a domain at the machine and put your own HTTPS reverse proxy in front of it. Caddy, for example:
+Point a domain at the machine and put an HTTPS reverse proxy in front of the inbox. Caddy, for example:
 
 ```
 inbox.example.org {
@@ -37,13 +39,13 @@ inbox.example.org {
 }
 ```
 
-Then set `PUBLIC_URL=https://inbox.example.org` in `.env` (needed for Slack sign-in and the optional Google sign-in) and run `docker compose up -d`.
+Then set `PUBLIC_URL=https://inbox.example.org` in `.env` (needed for Slack sign-in and the optional Google sign-in) and run `docker compose up -d`. To make the HTTPS address the only way in, change the port line in `compose.yaml` to `"127.0.0.1:${AINBOX_PORT:-8080}:8080"`.
 
 ### Without Compose
 
 ```sh
 docker run -d --name ainbox --restart unless-stopped --env-file .env \
-  -v ./ainbox-data:/data -p 127.0.0.1:8080:8080 ghcr.io/imprintsystems/imprint-ainbox:latest
+  -v ./ainbox-data:/data -p 8080:8080 ghcr.io/imprintsystems/imprint-ainbox:latest
 ```
 
 Or build the image yourself from this repository: `docker build -t ghcr.io/imprintsystems/imprint-ainbox:latest .`

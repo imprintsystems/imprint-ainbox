@@ -69,6 +69,21 @@ describe("the front door", () => {
     expect((await login({ login: "admin", password: "admin" })).statusCode).toBe(401);
   });
 
+  it("believes forwarded addresses only from this machine or a private network", async () => {
+    const fresh = buildApp({ auth: new OwnerAuth(new DatabaseSync(":memory:")) });
+    const tryFrom = (remoteAddress: string, forwardedFor: string) => fresh.inject({ method: "POST", url: "/auth/login", remoteAddress, headers: { "x-forwarded-for": forwardedFor }, payload: { login: "admin", password: "x" } });
+    // Straight from the internet, a new made-up X-Forwarded-For each time doesn't reset the limit.
+    const direct: number[] = [];
+    for (let i = 0; i < 12; i++) direct.push((await tryFrom("203.0.113.7", `198.51.100.${i}`)).statusCode);
+    expect(direct.slice(10)).toEqual([429, 429]);
+    // Through a proxy on a private network, each client address counts on its own.
+    expect((await tryFrom("172.18.0.1", "198.51.100.200")).statusCode).toBe(401);
+    // A made-up X-Forwarded-Proto from the internet doesn't make the cookie Secure (it would break sign-in over http).
+    const r = await fresh.inject({ method: "POST", url: "/auth/login", remoteAddress: "203.0.113.8", headers: { "x-forwarded-proto": "https" }, payload: { login: "admin", password: "admin" } });
+    expect(String(r.headers["set-cookie"])).not.toMatch(/; Secure/);
+    await fresh.close();
+  });
+
   it("marks the cookie Secure behind an HTTPS proxy", async () => {
     const r = await login(NEW, { "x-forwarded-proto": "https" });
     expect(String(r.headers["set-cookie"])).toMatch(/; Secure/);

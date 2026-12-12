@@ -81,10 +81,17 @@ function failureLimiter(max: number, windowMs: number) {
   };
 }
 
-/** Our own page's host, as the browser sees it (the owner's proxy passes it in X-Forwarded-Host). */
+/**
+ * Proxies whose X-Forwarded-For / -Proto / -Host are believed: this machine and private networks (a
+ * reverse proxy on the server, Docker's own network). Reached directly from the internet
+ * (server_ip:8080), the headers are ignored, so nobody can fake an address to get around the
+ * sign-in limit.
+ */
+export const TRUSTED_PROXIES = "loopback,linklocal,uniquelocal";
+
+/** Our own page's host, as the browser sees it (X-Forwarded-Host from a trusted proxy). */
 function hostOf(req: FastifyRequest): string {
-  const fwd = req.headers["x-forwarded-host"];
-  return String((Array.isArray(fwd) ? fwd[0] : fwd)?.split(",")[0]?.trim() || req.headers.host || "");
+  return req.host || "";
 }
 
 /** Run one of the engine's web-style handlers (Request -> Response) inside Fastify. */
@@ -108,7 +115,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   const open = !auth && !local && !!opts.devNoAuth;
   const sessionOk = (req: FastifyRequest) => (local ? sameSecret(cookieOf(req), local.token) : !!auth?.sessionValid(cookieOf(req)));
   // Behind the owner's own proxy (HTTPS there): trust its X-Forwarded-* for the client address and https.
-  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024, trustProxy: true });
+  const app = Fastify({ logger: opts.logger ?? false, bodyLimit: 5 * 1024 * 1024, trustProxy: TRUSTED_PROXIES });
   const signinLimit = failureLimiter(10, 60_000);
 
   app.removeContentTypeParser("application/json");
