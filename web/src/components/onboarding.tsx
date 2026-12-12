@@ -8,13 +8,14 @@ import { post } from "@/lib/api";
 import { bridgeView, ChatConnect } from "./connect";
 import { AppIcon } from "./icons";
 import { MailConnect } from "./mail-connect";
+import { SlackSetup } from "./slack-setup";
 
 const OAUTH = {
   slack: { name: "Slack", by: "Slack", placeholder: "http://localhost:…/api/slack/callback?…" },
 } as const;
 
 /** What the Gmail and Slack connect buttons read from either status. */
-type OAuthStatus = Pick<Snapshot["slack"], "configured" | "connected" | "expired"> & { email?: string | null };
+type OAuthStatus = Pick<Snapshot["slack"], "configured" | "connected" | "expired"> & { email?: string | null; viaRelay?: boolean };
 
 export function OAuthConnect({ app, status, className = "" }: { app: keyof typeof OAUTH; status: OAuthStatus; className?: string }) {
   const [opened, setOpened] = useState(false);
@@ -22,8 +23,19 @@ export function OAuthConnect({ app, status, className = "" }: { app: keyof typeo
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const o = OAUTH[app];
-  if (!status.configured) return <span className={`text-[12px] text-faint ${className}`}>{o.by} sign-in isn't set up yet</span>;
-  const open = () => {
+  if (!status.configured) return app === "slack" ? <SlackSetup className={className} /> : <span className={`text-[12px] text-faint ${className}`}>{o.by} sign-in isn't set up yet</span>;
+  const open = async () => {
+    // Desktop app: Imprint's Slack app. The sign-in opens in the owner's browser (Google sign-in to Slack
+    // doesn't work inside an app window) and comes back to this computer through Imprint's relay.
+    if (app === "slack" && status.viaRelay) {
+      setError(null);
+      const res = await fetch("/api/slack/connect?json=1", { cache: "no-store" });
+      const body = (await res.json().catch(() => ({}))) as { url?: string; error?: string };
+      if (!body.url) return setError(body.error ?? "Couldn't start the Slack sign-in");
+      window.open(body.url, "_blank");
+      setOpened(true);
+      return;
+    }
     // Slack comes back to this page by itself (the inbox's public callback), so no new tab and
     // nothing to paste; that is also what works on a phone.
     if (app === "slack") {
@@ -44,8 +56,14 @@ export function OAuthConnect({ app, status, className = "" }: { app: keyof typeo
   };
   return (
     <div className={className}>
-      <button onClick={open} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground">{status.expired ? `Connect ${o.name} again` : `Connect ${o.name}`}</button>
-      {opened && (
+      <button onClick={() => void open()} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground">{status.expired ? `Connect ${o.name} again` : `Connect ${o.name}`}</button>
+      {app === "slack" && status.viaRelay && (
+        <div className="mt-1.5 text-[11px] text-faint" data-slack-ours>
+          {opened ? "Finish signing in to Slack in your browser: this updates by itself. " : ""}Uses Imprint's Slack app.
+        </div>
+      )}
+      {error && !opened && <p className="mt-1.5 text-[12px] text-warn">{error}</p>}
+      {opened && !(app === "slack" && status.viaRelay) && (
         <div className="mt-3 text-[12px] text-muted">
           <p>Sign in with {o.by} in the new tab. If it ends on a page that doesn't load, copy that page's address and paste it here.</p>
           <div className="mt-2 flex gap-2">

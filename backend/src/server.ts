@@ -18,7 +18,7 @@ import { dropEchoedSends } from "@/engine/stitcher";
 import { splitAcrossApps } from "@/engine/apps";
 import { gmailConnected } from "@/mail/accounts";
 import { CHECK_EVERY_MS, syncGmail } from "@/mail/sync";
-import { slackConnected, syncSlack } from "@/integrations/slack";
+import { slackConnected, slackSignInPending, syncSlack } from "@/integrations/slack";
 import { resortOpen } from "@/integrations/pipeline";
 import { handleMcp } from "@/mcp/server";
 import { startRemote } from "@/remote/remote";
@@ -156,6 +156,8 @@ export function buildApp(opts: AppOptions): FastifyInstance {
     }
     const guarded = path.startsWith("/api/") || path.startsWith("/me/") || path === "/auth/password";
     if (!guarded) return;
+    // Desktop app: Slack's sign-in ends in the owner's browser (no window cookie), for a sign-in started here only.
+    if (local && path === "/api/slack/callback" && slackSignInPending(String((req.query as { state?: string }).state ?? ""))) return;
     if (!sessionOk(req)) return reply.code(401).send({ error: "Not signed in" });
     if (local) return;
     // Still admin/admin: only the password change is allowed.

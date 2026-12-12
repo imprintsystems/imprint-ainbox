@@ -22,6 +22,20 @@ export function slackConfigured() {
   return !!process.env.SLACK_CLIENT_ID;
 }
 
+/**
+ * The desktop app uses Imprint's Slack app: Slack returns to a fixed address on Imprint's relay
+ * (SLACK_REDIRECT_URI), which sends the browser on to this computer's inbox. The sign-in happens in the
+ * owner's browser (Google refuses to sign in inside an app window), so the callback comes without the
+ * window's cookie and is accepted only for a sign-in started here (slackSignInPending).
+ */
+export const slackViaRelay = () => !!process.env.SLACK_REDIRECT_URI;
+
+/** A sign-in started here, not yet finished, not older than 15 minutes. */
+export function slackSignInPending(state: string): boolean {
+  const p = g.__slackAuth?.get(state);
+  return !!p && Date.now() - p.at < 15 * 60_000;
+}
+
 export function slackTokenPath() {
   return join(dataDir(), "slack.json");
 }
@@ -65,7 +79,7 @@ export function slackConnected() {
 export function slackStatus() {
   const s = g.__slackSync;
   const login = saved();
-  return { configured: slackConfigured(), connected: slackConnected(), email: login ? login.teamName : null, lastSyncAt: s?.at || undefined, error: s?.error, expired: !!s?.expired };
+  return { configured: slackConfigured(), connected: slackConnected(), email: login ? login.teamName : null, lastSyncAt: s?.at || undefined, error: s?.error, expired: !!s?.expired, viaRelay: slackViaRelay() };
 }
 
 /** Slack forgets the grant, then the token is deleted here (like Gmail's Disconnect). */
@@ -81,9 +95,10 @@ export function disconnectSlack() {
   g.__slackUsers = undefined;
 }
 
-export function slackAuthUrl(redirectUri: string): string {
+/** `statePrefix`: "l<port>-" through the relay, so it knows which port of this computer to send the browser back to. */
+export function slackAuthUrl(redirectUri: string, statePrefix = ""): string {
   if (!slackConfigured()) throw new Error("Slack sign-in isn't set up yet");
-  const state = randomBytes(16).toString("base64url");
+  const state = statePrefix + randomBytes(16).toString("base64url");
   const verifier = randomBytes(32).toString("base64url");
   const pending = (g.__slackAuth ??= new Map());
   for (const [k, v] of pending) if (Date.now() - v.at > 15 * 60_000) pending.delete(k);

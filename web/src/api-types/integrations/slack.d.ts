@@ -1,6 +1,15 @@
 import type { RawSignal, Store } from "@/engine/types";
 export declare const SLACK_USER_SCOPES: string[];
 export declare function slackConfigured(): boolean;
+/**
+ * The desktop app uses Imprint's Slack app: Slack returns to a fixed address on Imprint's relay
+ * (SLACK_REDIRECT_URI), which sends the browser on to this computer's inbox. The sign-in happens in the
+ * owner's browser (Google refuses to sign in inside an app window), so the callback comes without the
+ * window's cookie and is accepted only for a sign-in started here (slackSignInPending).
+ */
+export declare const slackViaRelay: () => boolean;
+/** A sign-in started here, not yet finished, not older than 15 minutes. */
+export declare function slackSignInPending(state: string): boolean;
 export declare function slackTokenPath(): string;
 export declare function slackConnected(): boolean;
 export declare function slackStatus(): {
@@ -10,11 +19,13 @@ export declare function slackStatus(): {
     lastSyncAt: number | undefined;
     error: string | undefined;
     expired: boolean;
+    viaRelay: boolean;
 };
 /** Slack forgets the grant, then the token is deleted here (like Gmail's Disconnect). */
 export declare function revokeSlack(store: Store): Promise<void>;
 export declare function disconnectSlack(): void;
-export declare function slackAuthUrl(redirectUri: string): string;
+/** `statePrefix`: "l<port>-" through the relay, so it knows which port of this computer to send the browser back to. */
+export declare function slackAuthUrl(redirectUri: string, statePrefix?: string): string;
 export declare function finishSlackAuth(code: string, state: string): Promise<string>;
 export type SlackCall = <T>(method: string, params: Record<string, string>) => Promise<T>;
 export declare function slackCaller(store: Store): SlackCall;

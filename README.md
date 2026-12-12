@@ -80,6 +80,12 @@ Memory → Connected → **Add a mail account**, like Thunderbird: your address 
 - Learned labels work on Gmail only for now, written back as Gmail labels.
 - Outlook / Microsoft 365 isn't supported yet (it needs Microsoft sign-in).
 
+## Slack
+
+A self-hosted server uses **your own Slack app**, so nobody else (Imprint included) can use it: Memory → Connected → Slack → **Set up Slack** shows a ready manifest with your callback (`<PUBLIC_URL>/api/slack/callback`). Create the app from it at api.slack.com/apps, then start the inbox with `SLACK_CLIENT_ID=<its client id>`.
+
+The desktop app uses **Imprint's Slack app**: the sign-in opens in your browser and comes back to your computer through Imprint's relay (it passes on a one-time code that is useless without the secret your computer keeps; your token and messages stay on your computer). As the app's owner, Imprint could in principle change the app's settings to receive Slack events; the button says "Uses Imprint's Slack app".
+
 ## Models
 
 Memory → **Models** picks who does each job. Each is chosen on its own and each says where your messages go:

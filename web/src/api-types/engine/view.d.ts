@@ -147,6 +147,7 @@ export declare function snapshot(store: Store): {
         lastSyncAt: number | undefined;
         error: string | undefined;
         expired: boolean;
+        viaRelay: boolean;
     };
     bridges: {
         configured: true;

@@ -11,6 +11,10 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
 use std::time::{Duration, Instant};
 
+/** Imprint's Slack app (public client id: PKCE, no secret), used by the desktop app's own inbox. */
+const SLACK_CLIENT_ID: &str = "11350477838870.12849981227107";
+const RELAY_URL: &str = "https://relay.imprintsystems.ai";
+
 pub struct Local {
     child: Child,
     stdin: Option<ChildStdin>,
@@ -93,6 +97,9 @@ impl Local {
             .env("HOST", "127.0.0.1")
             .env("NODE_ENV", "production")
             .env("DRY_RUN", if test_mode { "true" } else { "false" })
+            // Slack: Imprint's own app, back through Imprint's relay to this computer (backend integrations/slack.ts).
+            .env("SLACK_CLIENT_ID", std::env::var("SLACK_CLIENT_ID").unwrap_or_else(|_| SLACK_CLIENT_ID.into()))
+            .env("SLACK_REDIRECT_URI", format!("{}/slack/callback", std::env::var("AINBOX_RELAY_URL").unwrap_or_else(|_| RELAY_URL.into()).trim_end_matches('/')))
             .stdin(Stdio::piped())
             .stdout(log.try_clone().map_err(|e| e.to_string())?)
             .stderr(log)
