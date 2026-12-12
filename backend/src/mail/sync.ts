@@ -18,7 +18,9 @@ import {
   knownUids,
   labelsOf,
   listAccounts,
+  filesOf,
   locationsIn,
+  markScanned,
   removeLocations,
   saveFolder,
   saveLocations,
@@ -26,11 +28,14 @@ import {
   setLabels,
   threadMessages,
   threadOfMessageIds,
+  setAttachments,
+  unscannedMail,
   updateSync,
   type FolderRow,
   type MailAccount,
   type StoredMessage,
 } from "@/db/gmail-db";
+import { saveStore } from "@/db/persist";
 import { log } from "@/db/store";
 import { ingest } from "@/engine/stitcher";
 import type { Loop, Person, Store } from "@/engine/types";
@@ -40,6 +45,7 @@ import { flushLabelWrites } from "@/labels/writer";
 import { credentialsFor, threadKey } from "./accounts";
 import { connect, LoginRefused } from "./imap";
 import {
+  attachmentsOf,
   bodyText,
   bulkReason,
   decodePart,
@@ -47,6 +53,7 @@ import {
   fromEnvelope,
   GMAIL_CATEGORIES,
   gmailLabels,
+  mailMedia,
   messageIds,
   messageKey,
   parseHeaders,
@@ -84,6 +91,8 @@ interface Live {
   importRetryAt?: number;
   spent: { at: number; kb: number }[];
   stopped?: boolean;
+  /** Every stored message's files are known (scanFiles). */
+  scanned?: boolean;
 }
 
 const lives: Map<string, Live> = ((globalThis as unknown as { __mailLives?: Map<string, Live> }).__mailLives ??= new Map());
@@ -369,6 +378,7 @@ export function toStored(acc: MailAccount, f: ListResponse, uidValidity: string,
     messageId: env.messageId,
     refs: refs.join(" ") || undefined,
     bulk: bulkReason(labels, headers, from?.email ?? ""),
+    attachments: attachmentsOf(m.bodyStructure as BodyNode | undefined),
   };
 }
 
@@ -407,10 +417,13 @@ function lastAt(r: ReturnType<typeof signalsFromThread>) {
 function startImport(store: Store, account: string) {
   const l = liveOf(account);
   const acc = getAccount(account);
-  if (l.importing || !acc || acc.importDone || acc.expired || (l.importRetryAt ?? 0) > Date.now()) return;
+  if (l.importing || !acc || (acc.importDone && l.scanned) || acc.expired || (l.importRetryAt ?? 0) > Date.now()) return;
   // Only once the first read made the folder rows.
   if (!savedFolders(account).length) return;
-  l.importing = importAll(store, acc)
+  l.importing = (async () => {
+    if (!acc.importDone) await importAll(store, acc);
+    if (!l.scanned && !l.stopped) await scanFiles(store, acc);
+  })()
     .catch((e: unknown) => {
       l.importRetryAt = Date.now() + IMPORT_RETRY_MS;
       const error = e instanceof Error ? e.message : String(e);
@@ -475,6 +488,71 @@ export async function importAll(store: Store, acc: MailAccount) {
   } finally {
     await c.logout().catch(() => c.close());
   }
+}
+
+/**
+ * Mail stored before files were kept: each message's structure (not its content, about 1 KB) is read
+ * again, newest first, on its own connection, and its files are saved. Then the conversations in the
+ * inbox show them. Once per mailbox; nothing to do (and no connection) when every message is known.
+ */
+async function scanFiles(store: Store, acc: MailAccount) {
+  const l = liveOf(acc.email);
+  if (!unscannedMail(acc.email, 1).length) {
+    l.scanned = true;
+    return;
+  }
+  const c = await connect(acc.imap, await credentialsFor(acc), acc.provider === "gmail", `files-${acc.email}`);
+  try {
+    for (;;) {
+      if (l.stopped || !getAccount(acc.email)) return;
+      const todo = unscannedMail(acc.email, BATCH * 5);
+      if (!todo.length) break;
+      const byPath = new Map<string, Map<number, string>>();
+      for (const t of todo) byPath.set(t.path, (byPath.get(t.path) ?? new Map()).set(t.uid, t.id));
+      for (const [path, byUid] of byPath) {
+        const lock = await c.getMailboxLock(path, { readOnly: true }).catch(() => null);
+        if (!lock) {
+          markScanned(acc.email, [...byUid.values()]);
+          continue;
+        }
+        try {
+          for await (const m of c.fetch([...byUid.keys()].join(","), { uid: true, bodyStructure: true }, { uid: true })) {
+            const id = byUid.get(m.uid);
+            if (!id) continue;
+            setAttachments(acc.email, id, attachmentsOf(m.bodyStructure as BodyNode | undefined));
+            byUid.delete(m.uid);
+          }
+          // Gone from the folder since: nothing to read.
+          markScanned(acc.email, [...byUid.values()]);
+        } finally {
+          lock.release();
+        }
+      }
+      await budget(acc, todo.length);
+      if (showMailMedia(store)) saveStore(store);
+    }
+  } finally {
+    await c.logout().catch(() => c.close());
+  }
+  l.scanned = true;
+  log(store, "ingest", `Mail (${acc.email}): attachments read for earlier mail`);
+}
+
+/** The inbox's emails that have files the engine store doesn't show yet: they get them. */
+export function showMailMedia(store: Store): number {
+  const missing = store.signals.filter((s) => s.channel === "gmail" && !s.media && s.externalId.startsWith("gmail-"));
+  let n = 0;
+  for (let i = 0; i < missing.length; i += 500) {
+    const chunk = missing.slice(i, i + 500);
+    const found = filesOf(chunk.map((s) => s.externalId.slice("gmail-".length)));
+    for (const s of chunk) {
+      const f = found.get(s.externalId.slice("gmail-".length));
+      if (!f) continue;
+      s.media = mailMedia(f.account, f.id, f.files);
+      n++;
+    }
+  }
+  return n;
 }
 
 /** Stop everything for a mailbox (disconnect). */

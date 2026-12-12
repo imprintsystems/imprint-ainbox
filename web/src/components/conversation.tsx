@@ -1,9 +1,11 @@
 import { Fragment, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Artifact, BriefPayload, Channel, CrmPayload, MessagePayload, OfferPayload, Payload, Signal, WhyItem } from "@/engine/types";
+import { enterHint, sendsOnEnter, touchOnly, useEnterMode } from "@/lib/enter";
 import { INTRO_INSTRUCTION, NUDGE_INSTRUCTION, PASS_INSTRUCTION } from "@/lib/instructions";
 import type { CardView } from "@/engine/view";
 import { AutoText, BriefView, ChipIcon, chipLabel, CrmEditor, OfferEditor } from "./artifacts";
 import { AppIcon, Avatar, channelName } from "./icons";
+import { MediaList } from "./media";
 import { HoldToTalk } from "./mic";
 import { clock, dayLabel, rowTime } from "./time";
 import { AccountChip, accountLabel } from "./gmail-accounts";
@@ -107,7 +109,18 @@ function Why({ items }: { items: WhyItem[] }) {
   );
 }
 
-export function Bubble({ s, person, earlier, footer }: { s: Signal; person: CardView["person"]; earlier?: boolean; footer?: React.ReactNode }) {
+/** The message a chat message quotes, small above it. */
+function Quote({ q, person, mine }: { q: Signal; person: CardView["person"]; mine: boolean }) {
+  const who = q.direction === "outbound" ? "You" : (q.author ?? person.displayName).split(" ")[0];
+  return (
+    <div className={`mb-1 rounded-lg border-l-[3px] px-2.5 py-1 text-[13px] ${mine ? "border-accent-ink/50 bg-black/10" : "border-accent bg-ground/60"}`} data-quote>
+      <div className="font-medium opacity-80">{who}</div>
+      <div className="line-clamp-2 opacity-75">{q.rawText}</div>
+    </div>
+  );
+}
+
+export function Bubble({ s, person, earlier, footer, quoted, onReply }: { s: Signal; person: CardView["person"]; earlier?: boolean; footer?: React.ReactNode; quoted?: Signal; onReply?: () => void }) {
   const [open, setOpen] = useState(false);
   if (s.channel === "granola" || s.channel === "gcal") {
     return (
@@ -125,16 +138,26 @@ export function Bubble({ s, person, earlier, footer }: { s: Signal; person: Card
   }
   const mine = s.direction === "outbound";
   const long = s.rawText.length > 320;
+  const media = s.media ?? [];
+  const onlyMedia = media.length > 0 && !!s.mediaText && !quoted;
+  const sticker = onlyMedia && media.length === 1 && !!media[0].sticker;
   return (
-    <div className={`my-1 flex flex-col ${mine ? "items-end" : "items-start"} ${earlier ? "opacity-75" : ""}`}>
-      <div className={`max-w-[78%] whitespace-pre-line rounded-2xl px-3.5 py-2 text-[15px] leading-snug ${mine ? "bg-accent text-accent-ink" : "bg-sunk text-ink"}`}>
+    <div className={`group/bubble my-1 flex flex-col ${mine ? "items-end" : "items-start"} ${earlier ? "opacity-75" : ""}`} data-signal={s.externalId}>
+      <div className={`max-w-[78%] whitespace-pre-line rounded-2xl text-[15px] leading-snug ${sticker ? "w-[140px]" : `${onlyMedia ? "p-1" : "px-3.5 py-2"} ${media.some((a) => a.kind !== "file") ? "w-[320px]" : ""} ${mine ? "bg-accent text-accent-ink" : "bg-sunk text-ink"}`}`}>
         {s.subject && s.channel !== "gmail" && <div className={`mb-0.5 text-[13px] font-semibold ${mine ? "text-accent-ink/80" : "text-ink/80"}`}>{s.subject}</div>}
-        <span className={long && !open ? "line-clamp-6" : ""}>{s.rawText}</span>
-        {long && <button onClick={() => setOpen(!open)} className="mt-1 block text-[13px] opacity-70">{open ? "Less" : "More"}</button>}
+        {quoted && <Quote q={quoted} person={person} mine={mine} />}
+        {media.length > 0 && <div className={s.mediaText ? "" : "mb-1.5"}><MediaList media={media} mine={mine} /></div>}
+        {!s.mediaText && <span className={long && !open ? "line-clamp-6" : ""}>{s.rawText}</span>}
+        {long && !s.mediaText && <button onClick={() => setOpen(!open)} className="mt-1 block text-[13px] opacity-70">{open ? "Less" : "More"}</button>}
       </div>
       <div className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-faint">
         <AppIcon app={s.channel} size={11} />
         {mine ? "You" : (s.author ?? person.displayName).split(" ")[0]} · {clock(s.occurredAt)}
+        {onReply && (
+          <button onClick={onReply} className="ml-1 rounded px-1 opacity-0 hover:text-ink focus:opacity-100 group-hover/bubble:opacity-100 [@media(hover:none)]:opacity-100" title="Reply to this message" data-reply>
+            Reply
+          </button>
+        )}
       </div>
       {footer}
     </div>
@@ -197,6 +220,8 @@ export function Conversation({
 
   const [text, setText] = useState("");
   const [channel, setChannel] = useState<OwnChannel>(defaultChannel(card, msg));
+  const [enterMode, setEnterMode] = useEnterMode(channel);
+  const hint = enterHint(enterMode);
   const [used, setUsed] = useState(false);
   const [discarded, setDiscarded] = useState(false);
   const [cardOpen, setCardOpen] = useState(true);
@@ -689,7 +714,7 @@ export function Conversation({
               <Fragment key={sig.id}>
                 {sep && <div className="pb-2 pt-5 text-center text-[12px] text-faint">{label}</div>}
                 {divider(sig)}
-                <Bubble s={sig} person={person} earlier={old} footer={mail.labelsUnder(sig, { mobile: !!onBack })} />
+                <Bubble s={sig} person={person} earlier={old} footer={mail.labelsUnder(sig, { mobile: !!onBack })} quoted={sig.replyTo ? card.proof.find((x) => x.externalId === sig.replyTo) : undefined} />
               </Fragment>
             );
           })}
@@ -747,6 +772,12 @@ export function Conversation({
             id={composerId}
             value={text}
             onChange={setText}
+            // Cmd/Ctrl+Enter is the page-wide shortcut above; here only Enter alone (short messages).
+            onKeyDown={(e) => {
+              if (e.metaKey || e.ctrlKey || mode === "imprint" || !sendsOnEnter(e, enterMode)) return;
+              e.preventDefault();
+              void send();
+            }}
             disabled={sendPending}
             placeholder={sendPending ? "Sending… Undo below to change it" : mode === "imprint" ? `Tell Imprint what to do, like “send the deck and offer Thursday”` : `Write to ${first}`}
             className="min-w-0 flex-1 py-1.5 text-[15px] leading-relaxed placeholder:text-faint"
@@ -763,6 +794,13 @@ export function Conversation({
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </button>
         </div>
+        {!touchOnly() && mode !== "imprint" && (
+          <div className="mt-1 flex justify-end px-2 text-[11px] text-faint">
+            <button onClick={() => setEnterMode(enterMode === "short" ? "long" : "short")} className="hover:text-ink" title={`${hint.other} (for ${channelName(channel)})`} data-enter-mode={enterMode}>
+              {hint.now}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );

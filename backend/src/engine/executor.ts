@@ -272,7 +272,7 @@ async function run(store: Store, person: Person, a: Artifact, payload: Payload):
       if (inGmail(person)) return saveGmailDraft(store, payload as MessagePayload, person.account);
       return simulateEmail(store, payload as MessagePayload);
     case "reply_whatsapp":
-      return sendChat(store, "whatsapp", (payload as MessagePayload).to, (payload as MessagePayload).body);
+      return sendChat(store, "whatsapp", (payload as MessagePayload).to, (payload as MessagePayload).body, quotable(store, person, (payload as MessagePayload).replyTo));
     case "reply_linkedin":
       return sendChat(store, "linkedin", (payload as MessagePayload).to, (payload as MessagePayload).body);
     case "reply_slack":
@@ -349,6 +349,7 @@ export async function approve(store: Store, loop: Loop, person: Person, finals: 
           occurredAt: now(store),
           rawText: p.body,
           subject: p.subject,
+          ...(a.kind === "reply_whatsapp" && quotable(store, person, p.replyTo) ? { replyTo: p.replyTo } : {}),
         });
       }
     }
@@ -379,7 +380,8 @@ export async function approve(store: Store, loop: Loop, person: Person, finals: 
     loop.waitingNudgeAt = now(store) + days * 86_400_000;
     loop.waitingLabel = `Will draft a nudge in ${days} days if ${first(person)} stays silent`;
     const body = `Hi ${first(person)}, bringing this back to the top of your inbox. Any thoughts?${sentMessage.kind === "reply_email" ? "\n\nBest,\nErik" : ""}`;
-    loop.nudge = { kind: sentMessage.kind, payload: { ...(sentMessage.finalPayload as MessagePayload), body } };
+    const { replyTo: _quoted, ...sentTo } = sentMessage.finalPayload as MessagePayload;
+    loop.nudge = { kind: sentMessage.kind, payload: { ...sentTo, body } };
   } else loop.state = "dismissed";
   loop.updatedAt = now(store);
   refreshOpenDrafts(store, person.scope);
@@ -389,7 +391,13 @@ export async function approve(store: Store, loop: Loop, person: Person, finals: 
 
 export type OwnChannel = "gmail" | "whatsapp" | "linkedin" | "slack";
 
-export async function sendOwn(store: Store, person: Person, channel: OwnChannel, body: string, subject?: string) {
+/** A message of this person's WhatsApp chat that a reply may quote (its externalId), else undefined. */
+function quotable(store: Store, person: Person, replyTo: string | undefined): string | undefined {
+  if (!replyTo?.startsWith("matrix-")) return undefined;
+  return store.signals.some((s) => s.personId === person.id && s.channel === "whatsapp" && s.externalId === replyTo) ? replyTo : undefined;
+}
+
+export async function sendOwn(store: Store, person: Person, channel: OwnChannel, body: string, subject?: string, replyTo?: string) {
   onItsApp(person, channel);
   const to = idOn(person, channel);
   if (!to) throw new Error(`No ${channel} address for ${person.displayName}`);
@@ -397,7 +405,8 @@ export async function sendOwn(store: Store, person: Person, channel: OwnChannel,
   const kind = kindOf(channel);
   // An email to this person is already counting down: a second press changes nothing (the text sent is the one pressed).
   if (kind === "reply_email" && pendingSendFor(store, person.id)) return;
-  const payload: MessagePayload = { to, body, subject: channel === "gmail" ? subject : undefined };
+  const quote = channel === "whatsapp" ? quotable(store, person, replyTo) : undefined;
+  const payload: MessagePayload = { to, body, subject: channel === "gmail" ? subject : undefined, ...(quote ? { replyTo: quote } : {}) };
   const a: Artifact = {
     id: id("art"),
     loopId: `own-${person.id}`,
@@ -418,7 +427,7 @@ export async function sendOwn(store: Store, person: Person, channel: OwnChannel,
     log(store, "execute", `Saved your email to ${person.displayName} in your Drafts`);
     return;
   }
-  store.signals.push({ id: id("sig"), personId: person.id, channel, direction: "outbound", externalId: `sent-${a.id}`, occurredAt: now(store), rawText: body, subject: payload.subject });
+  store.signals.push({ id: id("sig"), personId: person.id, channel, direction: "outbound", externalId: `sent-${a.id}`, occurredAt: now(store), rawText: body, subject: payload.subject, ...(quote ? { replyTo: quote } : {}) });
   log(store, "execute", `You wrote to ${person.displayName} on ${channel}`);
   const open = store.loops.find((l) => l.personId === person.id && l.state === "ready" && l.triggerType === "inbound_push");
   if (open && !artifactsOf(store, open).some((x) => !x.executedAt)) {

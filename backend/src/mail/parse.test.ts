@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { StoredMessage } from "@/db/gmail-db";
-import { bodyText, bulkReason, decodePart, folderLabels, gmailLabels, messageIds, messageKey, parseHeaders, pickTextPart, signalsFromThread, threadKeyFor } from "./parse";
+import { attachmentsOf, bodyText, bulkReason, decodePart, folderLabels, gmailLabels, messageIds, messageKey, parseAddress, parseHeaders, parseMailSrc, pickTextPart, signalsFromThread, threadKeyFor, type BodyNode } from "./parse";
 
 describe("message text", () => {
   it("decodes quoted-printable in its charset, base64, and plain 8bit", () => {
@@ -97,5 +97,44 @@ describe("a thread as signals", () => {
     expect(signalsFromThread("t", [msg({ bulk: "Mailing list" })], "me@x.io")).toEqual({ skip: "Mailing list" });
     expect(signalsFromThread("t", [msg({ from: "me@x.io", to: ["me2@x.io"], labels: ["SENT"] })], ["me@x.io", "me2@x.io"])).toEqual({ skip: "Only you" });
     expect(signalsFromThread("t", [msg({ labels: ["DRAFT"] })], "me@x.io")).toEqual({ skip: "Empty" });
+  });
+});
+
+describe("attachments", () => {
+  const tree: BodyNode = {
+    type: "multipart/mixed",
+    childNodes: [
+      {
+        part: "1",
+        type: "multipart/related",
+        childNodes: [
+          { part: "1.1", type: "multipart/alternative", childNodes: [{ part: "1.1.1", type: "text/plain", size: 300 }, { part: "1.1.2", type: "text/html", size: 900 }] },
+          { part: "1.2", type: "image/png", size: 4_000, disposition: "inline", dispositionParameters: { filename: "logo.png" } },
+          { part: "1.3", type: "image/jpeg", encoding: "base64", size: 400_000, disposition: "inline", parameters: { name: "site.jpg" } },
+        ],
+      },
+      { part: "2", type: "application/pdf", encoding: "base64", size: 120_000, disposition: "attachment", dispositionParameters: { filename: "Offer.pdf" } },
+      { part: "3", type: "text/calendar", size: 2_000, parameters: { name: "invite.ics" } },
+      { part: "4", type: "message/rfc822", size: 9_000, disposition: "attachment" },
+    ],
+  };
+
+  it("lists files, big pictures in the body and forwarded mail; not the text, html or small logos", () => {
+    expect(attachmentsOf(tree)).toEqual([
+      { part: "1.3", name: "site.jpg", mime: "image/jpeg", size: 300_000 },
+      { part: "2", name: "Offer.pdf", mime: "application/pdf", size: 90_000 },
+      { part: "3", name: "invite.ics", mime: "text/calendar", size: 2_000 },
+      { part: "4", mime: "message/rfc822", size: 9_000 },
+    ]);
+    expect(attachmentsOf({ type: "text/plain", size: 10 })).toEqual([]);
+  });
+
+  it("an email with only a file shows it, with an address the page reads it from", () => {
+    const r = signalsFromThread("t", [{ account: "me@x.io", id: "m1", threadId: "t", at: 1, from: "bob@y.io", to: ["me@x.io"], cc: [], subject: "Scan", labels: ["INBOX"], snippet: "", text: "", bulk: null, attachments: [{ part: "2", name: "scan.pdf", mime: "application/pdf", size: 1000 }] }], ["me@x.io"]);
+    if ("skip" in r) throw new Error(r.skip);
+    expect(r.signals[0]).toMatchObject({ text: "📎 scan.pdf", mediaText: true, media: [{ kind: "file", name: "scan.pdf", src: "mail:me%40x.io/m1/2" }] });
+    expect(parseMailSrc("mail:me%40x.io/m1/2")).toEqual({ account: "me@x.io", id: "m1", part: "2" });
+    expect(parseMailSrc("mail:me%40x.io/m1/../x")).toBeNull();
+    expect(parseAddress("Bob <bob@y.io>")?.email).toBe("bob@y.io");
   });
 });

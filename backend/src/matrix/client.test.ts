@@ -174,3 +174,32 @@ describe("names saved in the owner's phone contacts", () => {
     setSavedNames({});
   });
 });
+
+describe("after an update that keeps photos and quoted replies", () => {
+  it("reads each known chat once more and adds only what was skipped, quietly", async () => {
+    const dennis = `@whatsapp_41791234567:${S}`;
+    const room = { members: { [OWNER]: "Owner", [dennis]: "Dennis Schmid" }, channel: "whatsapp" as const, read: true };
+    const state = { since: "b0", rooms: { "!dm": room } };
+    // As read by an older version: the text only.
+    await applySync(store, { since: null, rooms: {} }, { next_batch: "b1", rooms: { join: { "!dm": { state: { events: [member(OWNER, "Owner"), member(dennis, "Dennis Schmid")] }, timeline: { events: [msg("$1", dennis, "Are you free Friday?")] } } } } }, {}, io);
+    const person = store.people[0];
+    person.archivedAt = 123;
+    const photo = { type: "m.room.message", sender: dennis, event_id: "$2", origin_server_ts: Date.now() - 500, content: { msgtype: "m.image", body: "IMG.jpg", url: `mxc://${S}/p1`, info: { mimetype: "image/jpeg" } } };
+    const reply = { type: "m.room.message", sender: dennis, event_id: "$3", origin_server_ts: Date.now() - 400, content: { msgtype: "m.text", body: "Or Saturday", "m.relates_to": { "m.in_reply_to": { event_id: "$1" } } } };
+    const asked: string[] = [];
+    const messages = async (roomId: string) => (asked.push(roomId), [reply, photo, msg("$1", dennis, "Are you free Friday?")]);
+    await applySync(store, state, { next_batch: "b2" }, {}, { join: async () => undefined, messages });
+    expect(asked).toEqual(["!dm"]);
+    expect(store.signals.map((s) => [s.rawText, s.media?.[0]?.src, s.replyTo])).toEqual([
+      ["Are you free Friday?", undefined, undefined],
+      ["📷 Photo", `mxc://${S}/p1`, undefined],
+      ["Or Saturday", undefined, "matrix-$1"],
+    ]);
+    // Quietly: the archived chat stays archived.
+    expect(person.archivedAt).toBe(123);
+    expect(state.rooms["!dm"]).toMatchObject({ media: true });
+    // Once.
+    await applySync(store, state, { next_batch: "b3" }, {}, { join: async () => undefined, messages });
+    expect(asked).toEqual(["!dm"]);
+  });
+});

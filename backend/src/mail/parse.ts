@@ -5,8 +5,9 @@
 //   - why a message is bulk, which thread it belongs to, and a thread's messages as engine signals
 import { createHash } from "node:crypto";
 import type { StoredMessage } from "@/db/gmail-db";
+import { kindOfMime, mediaLabel } from "@/engine/media";
 import { plainText } from "@/engine/text";
-import type { GmailThread, RawSignal } from "@/engine/types";
+import type { Attachment, GmailThread, RawSignal } from "@/engine/types";
 
 // ---- addresses
 
@@ -55,7 +56,47 @@ export interface BodyNode {
   encoding?: string;
   size?: number;
   disposition?: string;
+  dispositionParameters?: Record<string, string>;
   childNodes?: BodyNode[];
+}
+
+/** A file in a message, as stored: its MIME part number, read from the mailbox when opened. */
+export interface MailAttachment {
+  part: string;
+  name?: string;
+  mime: string;
+  /** Bytes, about (from the encoded size). */
+  size?: number;
+}
+
+/** Pictures in a message's body smaller than this (logos, signatures, tracking pixels) aren't listed. */
+const SMALL_INLINE_IMAGE = 20_000;
+
+/**
+ * The files of a message: parts marked as attachments, files of other types, and pictures in the body
+ * unless small (logos, signatures). The text and HTML of the body are not files; a forwarded message
+ * counts as one file.
+ */
+export function attachmentsOf(root: BodyNode | undefined): MailAttachment[] {
+  const out: MailAttachment[] = [];
+  const walk = (n: BodyNode) => {
+    const type = n.type.toLowerCase();
+    const name = n.dispositionParameters?.filename || n.parameters?.name || undefined;
+    const attached = n.disposition?.toLowerCase() === "attachment";
+    if (type.startsWith("multipart/")) {
+      for (const c of n.childNodes ?? []) walk(c);
+      return;
+    }
+    const size = n.size === undefined ? undefined : (n.encoding ?? "").toLowerCase() === "base64" ? Math.round((n.size * 3) / 4) : n.size;
+    const add = () => out.push({ part: n.part || "1", ...(name ? { name } : {}), mime: type, ...(size !== undefined ? { size } : {}) });
+    if (type === "message/rfc822") return attached || name ? add() : undefined;
+    if (attached) return add();
+    if (type.startsWith("text/")) return name ? add() : undefined;
+    if (type.startsWith("image/")) return (n.size ?? 0) >= SMALL_INLINE_IMAGE ? add() : undefined;
+    add();
+  };
+  if (root) walk(root);
+  return out;
 }
 
 export interface TextPart {
@@ -241,16 +282,45 @@ export function signalsFromThread(threadId: string, messages: StoredMessage[], m
   if (!other || own.has(other.email)) return { skip: "Only you" };
   if (NO_REPLY.test(other.email)) return { skip: "No-reply sender" };
   const signals = msgs
-    .map<RawSignal>((m) => ({
-      channel: "gmail",
-      direction: mine(m) ? "outbound" : "inbound",
-      externalId: `gmail-${m.id}`,
-      occurredAt: m.at,
-      subject: m.subject,
-      text: m.text || m.snippet,
-      from: { name: other.name, email: other.email },
-    }))
+    .map<RawSignal>((m) => {
+      const media = mailMedia(m.account, m.id, m.attachments);
+      const text = m.text || m.snippet;
+      return {
+        channel: "gmail",
+        direction: mine(m) ? "outbound" : "inbound",
+        externalId: `gmail-${m.id}`,
+        occurredAt: m.at,
+        subject: m.subject,
+        text: text.trim() ? text : mediaLabel(media),
+        ...(media.length ? { media } : {}),
+        ...(media.length && !text.trim() ? { mediaText: true } : {}),
+        from: { name: other.name, email: other.email },
+      };
+    })
     .filter((s) => s.text.trim());
   const references = [last.refs, last.messageId].filter(Boolean).join(" ") || undefined;
   return { signals, counterpart: other.email, ref: { threadId, messageId: last.messageId, references, subject: msgs[0].subject, lastAt: last.at } };
+}
+
+/** A message's stored files as the page shows them; their bytes come from GET /api/media?src=mail:... */
+export function mailMedia(account: string, id: string, files: MailAttachment[] | undefined): Attachment[] {
+  return (files ?? []).map((f) => ({
+    kind: f.mime === "message/rfc822" ? "file" : kindOfMime(f.mime),
+    name: f.name ?? (f.mime === "message/rfc822" ? "Forwarded message.eml" : undefined),
+    mime: f.mime,
+    ...(f.size !== undefined ? { size: f.size } : {}),
+    src: mailSrc(account, id, f.part),
+  }));
+}
+
+export const mailSrc = (account: string, id: string, part: string) => `mail:${encodeURIComponent(account)}/${encodeURIComponent(id)}/${part}`;
+
+export function parseMailSrc(src: string): { account: string; id: string; part: string } | null {
+  const m = src.match(/^mail:([^/]+)\/([^/]+)\/(\d+(?:\.\d+)*)$/);
+  if (!m) return null;
+  try {
+    return { account: decodeURIComponent(m[1]), id: decodeURIComponent(m[2]), part: m[3] };
+  } catch {
+    return null;
+  }
 }

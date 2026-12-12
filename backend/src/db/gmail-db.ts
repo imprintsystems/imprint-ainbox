@@ -5,6 +5,9 @@
 // The names still say "gmail" (gmail_messages, the gmail channel): every mailbox goes through here.
 import { sqlite } from "./persist";
 import type { Tls } from "@/mail/autoconfig";
+import { mediaLabel } from "@/engine/media";
+import type { Attachment } from "@/engine/types";
+import { mailMedia, type MailAttachment } from "@/mail/parse";
 
 export interface ServerRow {
   host: string;
@@ -58,6 +61,8 @@ export interface StoredMessage {
   refs?: string;
   /** Why it is not a conversation ("Mailing list", "Promotions", ...), null for real mail. */
   bulk: string | null;
+  /** Its files (none: []). Undefined for mail stored before files were kept, until scanned (mail/sync.ts). */
+  attachments?: MailAttachment[];
 }
 
 /** The tables need DATA_DIR; without it (unit tests of other parts) there is no mail at all. */
@@ -120,6 +125,8 @@ function db() {
         state TEXT NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, at INTEGER NOT NULL, written_at INTEGER,
         PRIMARY KEY (account, id, label_id));
     `);
+    // Added later: each message's files (JSON), NULL until known for mail stored before.
+    if (!(d.prepare("PRAGMA table_info(gmail_messages)").all() as { name: string }[]).some((c) => c.name === "attachments")) d.exec("ALTER TABLE gmail_messages ADD COLUMN attachments TEXT");
     d.exec("PRAGMA foreign_keys = ON");
     ready = d;
   }
@@ -302,14 +309,14 @@ export function labelsOf(account: string, id: string): string[] | undefined {
 export function saveMessages(rows: StoredMessage[]) {
   if (!rows.length) return 0;
   const d = db();
-  const put = d.prepare(`INSERT INTO gmail_messages (account, id, thread_id, at, from_addr, from_name, to_addrs, cc_addrs, subject, labels, snippet, text, message_id, refs, bulk)
-    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(account, id) DO UPDATE SET labels = excluded.labels, thread_id = excluded.thread_id, bulk = excluded.bulk`);
+  const put = d.prepare(`INSERT INTO gmail_messages (account, id, thread_id, at, from_addr, from_name, to_addrs, cc_addrs, subject, labels, snippet, text, message_id, refs, bulk, attachments)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(account, id) DO UPDATE SET labels = excluded.labels, thread_id = excluded.thread_id, bulk = excluded.bulk, attachments = coalesce(excluded.attachments, gmail_messages.attachments)`);
   let added = 0;
   d.exec("BEGIN");
   try {
     for (const m of rows) {
-      const r = put.run(m.account, m.id, m.threadId, m.at, m.from, m.fromName ?? null, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, JSON.stringify(m.labels), m.snippet, m.text, m.messageId ?? null, m.refs ?? null, m.bulk);
+      const r = put.run(m.account, m.id, m.threadId, m.at, m.from, m.fromName ?? null, JSON.stringify(m.to), JSON.stringify(m.cc), m.subject, JSON.stringify(m.labels), m.snippet, m.text, m.messageId ?? null, m.refs ?? null, m.bulk, m.attachments ? JSON.stringify(m.attachments) : null);
       added += Number(r.changes);
     }
     d.exec("COMMIT");
@@ -345,7 +352,7 @@ export function countMessages(account: string): number {
   return (db().prepare("SELECT COUNT(*) AS n FROM gmail_messages WHERE account = ?").get(account) as { n: number }).n;
 }
 
-export type MessageSql = { account: string; id: string; thread_id: string; at: number; from_addr: string; from_name: string | null; to_addrs: string; cc_addrs: string; subject: string; labels: string; snippet: string; text: string; message_id: string | null; refs: string | null; bulk: string | null };
+export type MessageSql = { account: string; id: string; thread_id: string; at: number; from_addr: string; from_name: string | null; to_addrs: string; cc_addrs: string; subject: string; labels: string; snippet: string; text: string; message_id: string | null; refs: string | null; bulk: string | null; attachments?: string | null };
 
 export const toStoredRow = (r: MessageSql): StoredMessage => ({
   account: r.account,
@@ -363,7 +370,44 @@ export const toStoredRow = (r: MessageSql): StoredMessage => ({
   messageId: r.message_id ?? undefined,
   refs: r.refs ?? undefined,
   bulk: r.bulk,
+  ...(r.attachments ? { attachments: JSON.parse(r.attachments) as MailAttachment[] } : {}),
 });
+
+/** Mail stored before files were kept, newest first, with where it is: for the scan that fills them in. */
+export function unscannedMail(account: string, limit: number): { id: string; path: string; uid: number }[] {
+  return db()
+    .prepare(
+      `SELECT m.id AS id, l.path AS path, l.uid AS uid FROM gmail_messages m JOIN mail_locations l ON l.account = m.account AND l.id = m.id
+       WHERE m.account = ? AND m.attachments IS NULL GROUP BY m.id ORDER BY m.at DESC LIMIT ?`,
+    )
+    .all(account, limit) as { id: string; path: string; uid: number }[];
+}
+
+/** Mail stored before files were kept that is nowhere any more: nothing to scan. */
+export function markScanned(account: string, ids: string[]) {
+  const put = db().prepare("UPDATE gmail_messages SET attachments = '[]' WHERE account = ? AND id = ? AND attachments IS NULL");
+  for (const id of ids) put.run(account, id);
+}
+
+export function setAttachments(account: string, id: string, files: MailAttachment[]) {
+  db().prepare("UPDATE gmail_messages SET attachments = ? WHERE account = ? AND id = ?").run(JSON.stringify(files), account, id);
+}
+
+/** The files of these messages (by id, any account), for those that have some. */
+export function filesOf(ids: string[]): Map<string, { account: string; id: string; files: MailAttachment[] }> {
+  const out = new Map<string, { account: string; id: string; files: MailAttachment[] }>();
+  if (!gmailDbAvailable() || !ids.length) return out;
+  const rows = db().prepare(`SELECT account, id, attachments FROM gmail_messages WHERE id IN (${ids.map(() => "?").join(",")}) AND attachments IS NOT NULL AND attachments <> '[]'`).all(...ids) as { account: string; id: string; attachments: string }[];
+  for (const r of rows) out.set(r.id, { account: r.account, id: r.id, files: JSON.parse(r.attachments) as MailAttachment[] });
+  return out;
+}
+
+/** One stored file of a message (GET /api/media only reads files the inbox knows of). */
+export function attachmentOf(account: string, id: string, part: string): MailAttachment | undefined {
+  if (!gmailDbAvailable()) return undefined;
+  const r = db().prepare("SELECT attachments FROM gmail_messages WHERE account = ? AND id = ?").get(account, id) as { attachments: string | null } | undefined;
+  return r?.attachments ? (JSON.parse(r.attachments) as MailAttachment[]).find((a) => a.part === part) : undefined;
+}
 
 export function threadMessages(account: string, threadId: string): StoredMessage[] {
   return (db().prepare("SELECT * FROM gmail_messages WHERE account = ? AND thread_id = ? ORDER BY at").all(account, threadId) as MessageSql[]).map(toStoredRow);
@@ -408,17 +452,25 @@ export interface MailItem {
   text: string;
   snippet: string;
   direction: "inbound" | "outbound";
+  media?: Attachment[];
+  /** text only names the media (no text). */
+  mediaText?: boolean;
 }
 
-const toItem = (own: Set<string>) => (r: MessageSql): MailItem => ({
-  id: r.id,
-  threadId: r.thread_id,
-  at: r.at,
-  subject: r.subject,
-  text: r.text || r.snippet,
-  snippet: r.snippet,
-  direction: own.has(r.from_addr) || (JSON.parse(r.labels) as string[]).includes("SENT") ? "outbound" : "inbound",
-});
+const toItem = (own: Set<string>) => (r: MessageSql): MailItem => {
+  const media = r.attachments ? mailMedia(r.account, r.id, JSON.parse(r.attachments) as MailAttachment[]) : [];
+  return {
+    id: r.id,
+    threadId: r.thread_id,
+    at: r.at,
+    subject: r.subject,
+    text: r.text || r.snippet || mediaLabel(media),
+    snippet: r.snippet,
+    direction: own.has(r.from_addr) || (JSON.parse(r.labels) as string[]).includes("SENT") ? "outbound" : "inbound",
+    ...(media.length ? { media } : {}),
+    ...(media.length && !(r.text || r.snippet) ? { mediaText: true } : {}),
+  };
+};
 
 /** One sender's bulk mail in one account, newest first. */
 export function senderMail(account: string, from: string, before = Number.MAX_SAFE_INTEGER, limit = 30): MailItem[] {

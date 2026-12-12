@@ -4,6 +4,8 @@ import { type MatrixEvent, type RoomCache } from "./rooms";
 interface SyncState {
     since: string | null;
     filterId?: string;
+    /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
+    filterKey?: string;
     rooms: Record<string, RoomCache>;
 }
 interface SyncResponse {
@@ -44,8 +46,16 @@ export declare const matrixStatus: () => {
     lastNewRoomAt: number;
 };
 export declare function mx<T>(store: Store, method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T>;
-/** Send a text into a bridged room. Only called through sendChat (guards + DRY_RUN). */
-export declare function sendText(store: Store, roomId: string, text: string): Promise<void>;
+/**
+ * Send a text into a bridged room, as a quoted reply to `replyTo` (a Matrix event id) if given: the
+ * WhatsApp bridge sends it as a WhatsApp reply. Only called through sendChat (guards + DRY_RUN).
+ */
+export declare function sendText(store: Store, roomId: string, text: string, replyTo?: string): Promise<void>;
+/**
+ * A photo or file of a chat, from the inbox's Matrix server (authenticated media, Matrix 1.11). With
+ * `thumb`, a picture scaled down to fit 800 px when the server makes one, else the file itself.
+ */
+export declare function matrixMedia(store: Store, mxc: string, thumb?: boolean): Promise<globalThis.Response>;
 /** Apply one /sync response. Exported for tests; returns the rooms that produced messages. */
 export interface SyncIo {
     join(roomId: string): Promise<void>;

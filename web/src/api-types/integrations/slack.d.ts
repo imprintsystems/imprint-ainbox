@@ -30,6 +30,14 @@ interface SlackMessage {
     text?: string;
     subtype?: string;
     bot_id?: string;
+    files?: {
+        name?: string;
+        title?: string;
+        mimetype?: string;
+        size?: number;
+        original_w?: number;
+        original_h?: number;
+    }[];
 }
 export declare function slackText(text: string, users: Map<string, SlackUser>): string;
 export declare function signalsFromDm(me: string, other: SlackUser, messages: SlackMessage[], users: Map<string, SlackUser>, channel: string): RawSignal[];

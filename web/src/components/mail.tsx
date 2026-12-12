@@ -39,7 +39,7 @@ export function useMail(card: CardView, scroller: React.RefObject<HTMLDivElement
     keepBottom.current = null;
   }, [earlier.length, scroller]);
   const rows: MailRow[] = [
-    ...earlier.map((m) => ({ sig: { id: `old-${m.id}`, personId: person.id, channel: "gmail", direction: m.direction, externalId: `gmail-${m.id}`, occurredAt: m.at, rawText: m.text, subject: m.subject } as Signal, old: true })),
+    ...earlier.map((m) => ({ sig: { id: `old-${m.id}`, personId: person.id, channel: "gmail", direction: m.direction, externalId: `gmail-${m.id}`, occurredAt: m.at, rawText: m.text, subject: m.subject, media: m.media, mediaText: m.mediaText } as Signal, old: true })),
     ...card.proof.map((sig) => ({ sig, old: false })),
   ];
   const mailIds = rows.filter((r) => r.sig.channel === "gmail" && r.sig.externalId.startsWith("gmail-")).map((r) => r.sig.externalId.slice(6));

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { applyState, decodeLocalpart, ghostOf, otherOf, ownGhostsOf, signalsFromRoom, stripReplyFallback, type MatrixEvent, type RoomCache } from "./rooms";
+import { applyState, decodeLocalpart, ghostOf, otherOf, ownGhostsOf, readMessage, signalsFromRoom, stripReplyFallback, type MatrixEvent, type RoomCache } from "./rooms";
 
 const S = "alice.inbox.internal";
 const OWNER = `@owner:${S}`;
@@ -73,7 +73,7 @@ describe("messages become signals", () => {
     expect(read.signals[0]).toMatchObject({ channel: "whatsapp", externalId: expect.stringMatching(/^matrix-\$e/), from: { name: "Dennis Schmid", phone: "+41791234567" } });
   });
 
-  it("skips notices, media, edits, redactions and bot messages; keeps old ones as history", () => {
+  it("skips notices, edits, redactions and bot messages; keeps media, and old ones as history", () => {
     const dennis = `@whatsapp_41791234567:${S}`;
     const room = dm(dennis, "Dennis");
     const read = signalsFromRoom("!r", room, [
@@ -85,7 +85,7 @@ describe("messages become signals", () => {
       text(dennis, "ancient", { origin_server_ts: Date.now() - 30 * 86_400_000 }),
       text(dennis, "> <@x> quoted\n\nthe answer"),
     ], opts)!;
-    expect(read.signals.map((s) => [s.text, !!s.history])).toEqual([["ancient", true], ["the answer", false]]);
+    expect(read.signals.map((s) => [s.text, !!s.history])).toEqual([["ancient", true], ["📷 Photo", false], ["the answer", false]]);
   });
 
   it("WhatsApp contacts without a number keep their WhatsApp id; LinkedIn uses the member id", () => {
@@ -139,5 +139,50 @@ describe("real WhatsApp shape (2026-12-09): everyone is a lid- ghost, us include
 
   it("does not guess with fewer than 3 DM rooms", () => {
     expect(ownGhostsOf(rooms.slice(0, 2), S).size).toBe(0);
+  });
+});
+
+describe("photos, files and quoted replies", () => {
+  const D = `@whatsapp_41791234567:${S}`;
+  const pic = (content: Record<string, unknown>) => ev("m.room.message", D, { msgtype: "m.image", url: `mxc://${S}/AbC123`, info: { mimetype: "image/jpeg", size: 52_000, w: 1200, h: 900 }, ...content });
+
+  it("a photo without caption shows alone, with words naming it for the list and drafting", () => {
+    expect(readMessage(pic({ body: "IMG_0001.jpg" }))).toEqual({
+      text: "📷 Photo",
+      mediaText: true,
+      media: [{ kind: "image", name: "IMG_0001.jpg", mime: "image/jpeg", size: 52_000, w: 1200, h: 900, src: `mxc://${S}/AbC123` }],
+    });
+  });
+
+  it("a photo with a caption keeps the caption as its text", () => {
+    const m = readMessage(pic({ body: "The venue for Friday", filename: "IMG_0002.jpg" }));
+    expect(m?.text).toBe("The venue for Friday");
+    expect(m?.mediaText).toBeUndefined();
+    expect(m?.media?.[0]).toMatchObject({ kind: "image", name: "IMG_0002.jpg" });
+  });
+
+  it("voice messages, documents and stickers", () => {
+    const voice = readMessage(ev("m.room.message", D, { msgtype: "m.audio", body: "Voice message.ogg", url: `mxc://${S}/v1`, info: { mimetype: "audio/ogg" }, "org.matrix.msc3245.voice": {} }));
+    expect(voice).toMatchObject({ text: "🎤 Voice message", media: [{ kind: "audio", voice: true }] });
+    const doc = readMessage(ev("m.room.message", D, { msgtype: "m.file", body: "Offer.pdf", url: `mxc://${S}/f1`, info: { mimetype: "application/pdf", size: 80_000 } }));
+    expect(doc).toMatchObject({ text: "📎 Offer.pdf", media: [{ kind: "file", name: "Offer.pdf", mime: "application/pdf" }] });
+    const sticker = readMessage(ev("m.sticker", D, { body: "😀", url: `mxc://${S}/s1`, info: { mimetype: "image/webp" } }));
+    expect(sticker).toMatchObject({ text: "Sticker", media: [{ kind: "image", sticker: true }] });
+  });
+
+  it("a quoted reply knows the message it answers, without the quoted text", () => {
+    const m = readMessage(text(D, "> <@x> Are you free Friday?\n\nYes, after 3", { content: { msgtype: "m.text", body: "> <@x> Are you free Friday?\n\nYes, after 3", "m.relates_to": { "m.in_reply_to": { event_id: "$q1" } } } } as Partial<MatrixEvent>));
+    expect(m).toEqual({ text: "Yes, after 3", replyTo: "matrix-$q1" });
+  });
+
+  it("edits, deleted messages and notices are not messages", () => {
+    expect(readMessage(ev("m.room.message", D, { msgtype: "m.text", body: "* fixed", "m.relates_to": { rel_type: "m.replace", event_id: "$x" } }))).toBeNull();
+    expect(readMessage(ev("m.room.message", D, { msgtype: "m.image", body: "x.jpg" }, { unsigned: { redacted_because: {} } }))).toBeNull();
+    expect(readMessage(ev("m.room.message", D, { msgtype: "m.notice", body: "Bridge restarted" }))).toBeNull();
+  });
+
+  it("a chat's photos become signals with their media", () => {
+    const read = signalsFromRoom("!r", dm(D, "Dennis"), [pic({ body: "IMG.jpg" })], opts);
+    expect(read?.signals[0]).toMatchObject({ direction: "inbound", text: "📷 Photo", mediaText: true, media: [{ src: `mxc://${S}/AbC123` }] });
   });
 });

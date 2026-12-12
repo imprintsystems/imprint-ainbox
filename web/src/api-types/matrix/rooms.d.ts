@@ -14,6 +14,8 @@ export interface RoomCache {
     dm?: boolean;
     /** Its recent messages were read once (catch-up for rooms recognised as a chat later). */
     read?: boolean;
+    /** Its recent messages were read by a version that keeps photos, files and quoted replies. */
+    media?: boolean;
     /** Room name (groups). */
     name?: string;
     members: Record<string, string>;
@@ -79,5 +81,12 @@ export declare function signalsFromRoom(roomId: string, room: RoomCache, timelin
     own: Own;
     since: number;
 }): ChatRead | null;
+/**
+ * A message event as text, media and the message it quotes; null for what is not a message (edits,
+ * deleted messages, notices, polls...). Media (bridges run without encryption, so `url` is a plain
+ * mxc:// URL): per Matrix, `body` is a caption when `filename` is given and differs from it, else the
+ * file's name. A message with no caption gets words that name its media ("📷 Photo") as its text.
+ */
+export declare function readMessage(ev: MatrixEvent): Pick<RawSignal, "text" | "media" | "mediaText" | "replyTo"> | null;
 /** Replies carry the quoted message as "> <@user> text" lines first. */
 export declare function stripReplyFallback(body: string): string;

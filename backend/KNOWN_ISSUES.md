@@ -41,6 +41,17 @@ Replaces the Gmail API (`src/mail/`): any mailbox with its address and password 
 - **No Outlook / Microsoft 365** (needs Microsoft sign-in); no POP3.
 - **Email channel** still uses the Gmail icon and the internal name `gmail` (routes, tables, channel id).
 
+## Photos, files, quoted replies, Enter to send (2026-12-12)
+
+What came with this change, and its limits:
+- **Chats** (WhatsApp, LinkedIn): photos, videos, voice messages, files and stickers come through (were dropped). The page reads them through `GET /api/media` from Tuwunel. Tuwunel's thumbnail returns the original file (no resizing in our build), so a photo always loads in full size. WhatsApp's are small, but a big file sent as a photo is not.
+- **Chats already in an inbox** are read again once after the update (the last 30 messages of each, `RoomCache.media`). This adds only what was skipped, as history: no card, nothing unarchived. Older photos than that stay missing.
+- **Email**: attachments are listed when mail is read. Mail stored before is scanned once in the background (structure only, about 1 KB a message, counted in the Gmail import budget). Opening a file reads it from the mailbox over a new IMAP connection each time (about 1 s on Gmail), with no cache besides the browser's.
+- **Slack**: files show by name only ("open it in Slack"). Reading them needs the `files:read` scope, so the owner would have to add it to their Slack app and connect again.
+- **Quoted replies**: WhatsApp only (Reply under a message). Tested against a fake WhatsApp contact on Tuwunel, where the sent event carries `m.in_reply_to`. Not yet seen on a real phone. LinkedIn: off until checked that mautrix-linkedin bridges replies. Slack threads: not done.
+- **Enter**: chats send on Enter (Shift+Enter new line), email starts a new line (Cmd/Ctrl+Enter sends). The hint under the box switches, per app, remembered in the browser. On touch screens Enter is always a new line.
+- `/api/media` serves only files of messages the inbox knows. Pictures, video, audio and PDF come back inline; anything else is a sandboxed download.
+
 ## Needs a real WhatsApp/LinkedIn account to verify
 
 1. **How bridged messages look: verified on a real account (2026-12-09)** with a heavy WhatsApp (367 chats: 189 one-to-one, 178 groups) and a LinkedIn account. That test found and fixed three bugs: every WhatsApp DM uses hidden-number ("lid-") ids, ours included, so our own ghost is learned as the one in most DM rooms; such contacts now keep their WhatsApp id as identity (before, every message made a new person); names learned later come from the room or the contact's global profile. Result: 22 people (18 WhatsApp, 4 LinkedIn active in 14 days), 255 messages with the right direction, groups skipped. Rooms first seen late are read once with `/messages`.

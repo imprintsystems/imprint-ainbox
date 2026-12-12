@@ -11,6 +11,8 @@ export declare function toStored(acc: MailAccount, f: ListResponse, uidValidity:
 /** Threads -> the engine: the last 14 days of real conversations (bulk and automatic mail skipped). Exported for tests. */
 export declare function feedThreads(store: Store, account: string, threadIds: string[], what: string): Promise<void>;
 export declare function importAll(store: Store, acc: MailAccount): Promise<void>;
+/** The inbox's emails that have files the engine store doesn't show yet: they get them. */
+export declare function showMailMedia(store: Store): number;
 /** Stop everything for a mailbox (disconnect). */
 export declare function stopAccount(account: string): Promise<void>;
 /** For tests: close every connection and forget the timers (what is saved in the tables stays). */

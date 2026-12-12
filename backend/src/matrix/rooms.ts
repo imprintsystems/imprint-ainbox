@@ -9,8 +9,9 @@
 //   id (the phone number); it is found as the ghost present in most DM rooms (ownGhostsOf);
 // - a DM portal has m.bridge content "com.beeper.room_type": "dm", or exactly one other ghost.
 import { normLinkedin, normPhone } from "@/engine/stitcher";
+import { mediaLabel } from "@/engine/media";
 import { plainText } from "@/engine/text";
-import type { RawSignal } from "@/engine/types";
+import type { Attachment, RawSignal } from "@/engine/types";
 import type { BridgeName } from "@/config";
 
 export interface MatrixEvent {
@@ -28,6 +29,8 @@ export interface RoomCache {
   dm?: boolean;
   /** Its recent messages were read once (catch-up for rooms recognised as a chat later). */
   read?: boolean;
+  /** Its recent messages were read by a version that keeps photos, files and quoted replies. */
+  media?: boolean;
   /** Room name (groups). */
   name?: string;
   members: Record<string, string>;
@@ -173,23 +176,19 @@ export function signalsFromGroup(
   // Our own messages in this batch count too: a reply can arrive together with the message it answers.
   const ownHere = new Set(timeline.filter((e) => e.sender === opts.owner || isOwn(e.sender, opts.server, opts.own)).map((e) => e.event_id));
   for (const ev of timeline) {
-    if (ev.type !== "m.room.message") continue;
+    const msg = readMessage(ev);
+    if (!msg || isBridgeBot(ev.sender, opts.server)) continue;
     const c = ev.content;
-    if (c.msgtype !== "m.text" && c.msgtype !== "m.emote") continue;
-    const rel = c["m.relates_to"] as { rel_type?: string; "m.in_reply_to"?: { event_id?: string } } | undefined;
-    if (rel?.rel_type === "m.replace" || ev.unsigned?.redacted_because) continue;
-    const text = typeof c.body === "string" ? plainText(stripReplyFallback(c.body)) : "";
-    if (!text.trim() || isBridgeBot(ev.sender, opts.server)) continue;
     const outbound = ev.sender === opts.owner || isOwn(ev.sender, opts.server, opts.own);
     const mentions = ((c["m.mentions"] as { user_ids?: string[] } | undefined)?.user_ids ?? []).some((u) => u === opts.owner || isOwn(u, opts.server, opts.own));
-    const replyTo = rel?.["m.in_reply_to"]?.event_id;
+    const replyTo = msg.replyTo?.slice("matrix-".length);
     const toYou = !outbound && (mentions || (!!replyTo && (ownHere.has(replyTo) || opts.isOwnEvent(replyTo))));
     signals.push({
       channel: g.channel,
       direction: outbound ? "outbound" : "inbound",
       externalId: `matrix-${ev.event_id}`,
       occurredAt: ev.origin_server_ts,
-      text,
+      ...msg,
       from: { name: g.name, group: g.route },
       author: outbound ? undefined : (room.members[ev.sender] || "").replace(/ \((WA|WhatsApp|LinkedIn)\)$/, "") || undefined,
       ...(outbound ? {} : { authorId: ev.sender }),
@@ -212,20 +211,58 @@ export function signalsFromRoom(
   const { other, channel, name, phone, linkedin, whatsapp, route } = contact;
   const signals: RawSignal[] = [];
   for (const ev of timeline) {
-    if (ev.type !== "m.room.message") continue;
-    const c = ev.content;
-    if (c.msgtype !== "m.text" && c.msgtype !== "m.emote") continue;
-    const rel = c["m.relates_to"] as { rel_type?: string } | undefined;
-    if (rel?.rel_type === "m.replace" || ev.unsigned?.redacted_because) continue;
-    const text = typeof c.body === "string" ? plainText(stripReplyFallback(c.body)) : "";
-    if (!text.trim()) continue;
+    const msg = readMessage(ev);
+    if (!msg) continue;
     const outbound = ev.sender === opts.owner || isOwn(ev.sender, opts.server, opts.own);
     if (!outbound && ev.sender !== other) continue;
     // Older than the 14 days Imprint works on: kept as the chat's history, no card and no sorting.
-    signals.push({ channel, direction: outbound ? "outbound" : "inbound", externalId: `matrix-${ev.event_id}`, occurredAt: ev.origin_server_ts, text, from: { name, phone, linkedin, whatsapp }, ...(ev.origin_server_ts < opts.since ? { history: true } : {}) });
+    signals.push({ channel, direction: outbound ? "outbound" : "inbound", externalId: `matrix-${ev.event_id}`, occurredAt: ev.origin_server_ts, ...msg, from: { name, phone, linkedin, whatsapp }, ...(ev.origin_server_ts < opts.since ? { history: true } : {}) });
   }
   signals.sort((a, b) => a.occurredAt - b.occurredAt);
   return { channel, route, signals };
+}
+
+const MEDIA_TYPES: Record<string, Attachment["kind"]> = { "m.image": "image", "m.video": "video", "m.audio": "audio", "m.file": "file" };
+
+/**
+ * A message event as text, media and the message it quotes; null for what is not a message (edits,
+ * deleted messages, notices, polls...). Media (bridges run without encryption, so `url` is a plain
+ * mxc:// URL): per Matrix, `body` is a caption when `filename` is given and differs from it, else the
+ * file's name. A message with no caption gets words that name its media ("📷 Photo") as its text.
+ */
+export function readMessage(ev: MatrixEvent): Pick<RawSignal, "text" | "media" | "mediaText" | "replyTo"> | null {
+  if (ev.type !== "m.room.message" && ev.type !== "m.sticker") return null;
+  if (ev.unsigned?.redacted_because) return null;
+  const c = ev.content;
+  const rel = c["m.relates_to"] as { rel_type?: string; "m.in_reply_to"?: { event_id?: string } } | undefined;
+  if (rel?.rel_type === "m.replace") return null;
+  const quoted = rel?.["m.in_reply_to"]?.event_id;
+  const replyTo = quoted ? { replyTo: `matrix-${quoted}` } : {};
+  const body = typeof c.body === "string" ? c.body : "";
+  const kind = ev.type === "m.sticker" ? "image" : MEDIA_TYPES[String(c.msgtype)];
+  if (!kind) {
+    if (c.msgtype !== "m.text" && c.msgtype !== "m.emote") return null;
+    const text = plainText(stripReplyFallback(body));
+    return text.trim() ? { text, ...replyTo } : null;
+  }
+  const info = (c.info ?? {}) as { mimetype?: string; size?: number; w?: number; h?: number };
+  const filename = typeof c.filename === "string" ? c.filename : undefined;
+  const url = typeof c.url === "string" && c.url.startsWith("mxc://") ? c.url : undefined;
+  const mime = typeof info.mimetype === "string" ? info.mimetype : undefined;
+  const name = filename ?? (body || undefined);
+  const a: Attachment = {
+    kind,
+    ...(name ? { name } : {}),
+    ...(mime ? { mime } : {}),
+    ...(typeof info.size === "number" ? { size: info.size } : {}),
+    ...(typeof info.w === "number" && typeof info.h === "number" ? { w: info.w, h: info.h } : {}),
+    ...(kind === "audio" && ("org.matrix.msc3245.voice" in c || "org.matrix.msc3245.voice.v2" in c) ? { voice: true } : {}),
+    ...(ev.type === "m.sticker" ? { sticker: true } : {}),
+    ...(url ? { src: url } : {}),
+  };
+  const caption = ev.type !== "m.sticker" && filename && body && body !== filename ? plainText(stripReplyFallback(body)).trim() : "";
+  if (caption) return { text: caption, media: [a], ...replyTo };
+  return { text: ev.type === "m.sticker" ? "Sticker" : mediaLabel([a]), media: [a], mediaText: true, ...replyTo };
 }
 
 /** Replies carry the quoted message as "> <@user> text" lines first. */

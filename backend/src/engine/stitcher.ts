@@ -126,6 +126,13 @@ export function ingest(store: Store, signal: RawSignal): { outcome: IngestOutcom
     if (signal.authorId && !seen.authorId) seen.authorId = signal.authorId;
     if (signal.author && (!seen.author || looksUnnamed(seen.author))) seen.author = signal.author;
     if (signal.toYou) seen.toYou = true;
+    if (signal.replyTo && !seen.replyTo) seen.replyTo = signal.replyTo;
+    // Photos and files older versions skipped or did not keep.
+    if (signal.media?.length && !seen.media?.length) {
+      seen.media = signal.media;
+      if (signal.mediaText) seen.mediaText = true;
+      if (!seen.rawText.trim()) seen.rawText = signal.text;
+    }
     log(store, "dedupe", `Duplicate ${signal.channel} signal ${signal.externalId} ignored`);
     return { outcome: "duplicate" };
   }
@@ -133,6 +140,7 @@ export function ingest(store: Store, signal: RawSignal): { outcome: IngestOutcom
   if (echo) {
     echo.externalId = signal.externalId;
     echo.occurredAt = signal.occurredAt;
+    if (signal.replyTo) echo.replyTo ??= signal.replyTo;
     return { outcome: "duplicate" };
   }
   const rule = matchNever(store, signal);
@@ -154,6 +162,9 @@ export function ingest(store: Store, signal: RawSignal): { outcome: IngestOutcom
     ...(signal.author ? { author: signal.author } : {}),
     ...(signal.authorId ? { authorId: signal.authorId } : {}),
     ...(signal.toYou ? { toYou: true } : {}),
+    ...(signal.media?.length ? { media: signal.media } : {}),
+    ...(signal.mediaText ? { mediaText: true } : {}),
+    ...(signal.replyTo ? { replyTo: signal.replyTo } : {}),
   };
   store.signals.push(stored);
   if (signal.history) return { outcome: "appended" };

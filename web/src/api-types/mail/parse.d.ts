@@ -1,5 +1,5 @@
 import type { StoredMessage } from "@/db/gmail-db";
-import type { GmailThread, RawSignal } from "@/engine/types";
+import type { Attachment, GmailThread, RawSignal } from "@/engine/types";
 export interface Address {
     name?: string;
     email: string;
@@ -21,8 +21,23 @@ export interface BodyNode {
     encoding?: string;
     size?: number;
     disposition?: string;
+    dispositionParameters?: Record<string, string>;
     childNodes?: BodyNode[];
 }
+/** A file in a message, as stored: its MIME part number, read from the mailbox when opened. */
+export interface MailAttachment {
+    part: string;
+    name?: string;
+    mime: string;
+    /** Bytes, about (from the encoded size). */
+    size?: number;
+}
+/**
+ * The files of a message: parts marked as attachments, files of other types, and pictures in the body
+ * unless small (logos, signatures). The text and HTML of the body are not files; a forwarded message
+ * counts as one file.
+ */
+export declare function attachmentsOf(root: BodyNode | undefined): MailAttachment[];
 export interface TextPart {
     part: string;
     html: boolean;
@@ -76,3 +91,11 @@ export type ThreadRead = {
 };
 /** A thread's stored messages -> signals for the person on the other side. `me`: the owner's addresses. */
 export declare function signalsFromThread(threadId: string, messages: StoredMessage[], me: string | string[]): ThreadRead;
+/** A message's stored files as the page shows them; their bytes come from GET /api/media?src=mail:... */
+export declare function mailMedia(account: string, id: string, files: MailAttachment[] | undefined): Attachment[];
+export declare const mailSrc: (account: string, id: string, part: string) => string;
+export declare function parseMailSrc(src: string): {
+    account: string;
+    id: string;
+    part: string;
+} | null;

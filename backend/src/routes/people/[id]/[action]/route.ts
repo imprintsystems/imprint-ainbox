@@ -19,7 +19,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; ac
       case "send": {
         const channel = body.channel === "whatsapp" || body.channel === "linkedin" || body.channel === "slack" ? body.channel : "gmail";
         const text = String(body.body ?? "");
-        await sendOwn(store, person, channel, text, body.subject ? String(body.subject) : undefined);
+        await sendOwn(store, person, channel, text, body.subject ? String(body.subject) : undefined, typeof body.replyTo === "string" ? body.replyTo : undefined);
         markRead(store, person);
         // Sent from a draft Imprint wrote (the reply box's Draft reply): what the owner changed is how they write.
         if (typeof body.draft === "string" && body.draft.trim()) {

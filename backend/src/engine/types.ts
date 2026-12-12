@@ -92,6 +92,8 @@ export interface MessagePayload {
   to: string;
   subject?: string;
   body: string;
+  /** WhatsApp: the message this one answers (its externalId, "matrix-<event id>"), sent as a quoted reply. */
+  replyTo?: string;
 }
 
 export interface CrmChange {
@@ -211,6 +213,31 @@ export interface Signal {
   authorId?: string;
   /** Group messages: mentions the owner or replies to the owner's message. */
   toYou?: boolean;
+  /** Photos, videos, voice messages and files that came with it. */
+  media?: Attachment[];
+  /** rawText only names the media ("📷 Photo"): there was no caption, the page shows the media alone. */
+  mediaText?: boolean;
+  /** The message it quotes (chats): that message's externalId. */
+  replyTo?: string;
+}
+
+/**
+ * A file that came with a message. `src` says where its bytes are, read through GET /api/media:
+ * "mxc://<server>/<id>" (WhatsApp, LinkedIn: the inbox's Matrix server) or "mail:<account>/<message id>/<part>"
+ * (email, read from the mailbox when opened). Slack files have none: reading them needs files:read.
+ */
+export interface Attachment {
+  kind: "image" | "video" | "audio" | "file";
+  name?: string;
+  mime?: string;
+  size?: number;
+  w?: number;
+  h?: number;
+  /** A voice message (WhatsApp), not a music file. */
+  voice?: boolean;
+  /** A sticker: shown small, without a bubble. */
+  sticker?: boolean;
+  src?: string;
 }
 
 export interface Precedent {
@@ -387,6 +414,10 @@ export interface RawSignal {
   author?: string;
   authorId?: string;
   toYou?: boolean;
+  media?: Attachment[];
+  /** text only names the media (no caption). */
+  mediaText?: boolean;
+  replyTo?: string;
   /** Older than the 14 days Imprint works on: kept for the chat's history, no card, no sorting. */
   history?: boolean;
   prep?: PrepHint;

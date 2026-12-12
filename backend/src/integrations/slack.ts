@@ -6,7 +6,8 @@ import { dataDir } from "@/db/persist";
 import { log } from "@/db/store";
 import { ingest } from "@/engine/stitcher";
 import { plainText } from "@/engine/text";
-import type { Loop, Person, RawSignal, Store } from "@/engine/types";
+import { kindOfMime, mediaLabel } from "@/engine/media";
+import type { Attachment, Loop, Person, RawSignal, Store } from "@/engine/types";
 import { finishPull, openOrClose } from "./pipeline";
 import { deliver } from "./outbound";
 
@@ -170,6 +171,23 @@ interface SlackMessage {
   text?: string;
   subtype?: string;
   bot_id?: string;
+  files?: { name?: string; title?: string; mimetype?: string; size?: number; original_w?: number; original_h?: number }[];
+}
+
+/** Slack's files on a message, named only: reading their content needs the files:read scope. */
+function filesOf(m: SlackMessage): Attachment[] {
+  return (m.files ?? []).map((f) => ({ kind: kindOfMime(f.mimetype), ...(f.name || f.title ? { name: f.name || f.title } : {}), ...(f.mimetype ? { mime: f.mimetype } : {}), ...(f.size ? { size: f.size } : {}) }));
+}
+
+/** A person's message (text, files or both), not a join, bot or channel event. */
+const isMessage = (m: SlackMessage) => (!!m.text?.trim() || !!m.files?.length) && !m.bot_id && (!m.subtype || m.subtype === "thread_broadcast" || m.subtype === "file_share");
+
+/** Its text, and its files; a message with files only gets words that name them. */
+function contentOf(m: SlackMessage, users: Map<string, SlackUser>): Pick<RawSignal, "text" | "media" | "mediaText"> {
+  const media = filesOf(m);
+  const text = m.text?.trim() ? slackText(m.text, users) : "";
+  if (!media.length) return { text };
+  return text.trim() ? { text, media } : { text: mediaLabel(media), media, mediaText: true };
 }
 
 export function slackText(text: string, users: Map<string, SlackUser>): string {
@@ -189,13 +207,13 @@ export function slackText(text: string, users: Map<string, SlackUser>): string {
 
 export function signalsFromDm(me: string, other: SlackUser, messages: SlackMessage[], users: Map<string, SlackUser>, channel: string): RawSignal[] {
   return messages
-    .filter((m) => m.text?.trim() && !m.bot_id && (!m.subtype || m.subtype === "thread_broadcast") && (m.user === me || m.user === other.id))
+    .filter((m) => isMessage(m) && (m.user === me || m.user === other.id))
     .map<RawSignal>((m) => ({
       channel: "slack",
       direction: m.user === me ? "outbound" : "inbound",
       externalId: `slack-${channel}-${m.ts}`,
       occurredAt: Math.round(Number(m.ts) * 1000),
-      text: slackText(m.text!, users),
+      ...contentOf(m, users),
       from: { name: other.name, email: other.email, slack: other.id },
     }))
     .sort((a, b) => a.occurredAt - b.occurredAt);
@@ -237,7 +255,7 @@ export function syncSlack(store: Store, force = false): Promise<void> {
  */
 export function signalsFromGroupDm(me: string, groupName: string, messages: SlackMessage[], users: Map<string, SlackUser>, channel: string): RawSignal[] {
   return messages
-    .filter((m) => m.text?.trim() && !m.bot_id && (!m.subtype || m.subtype === "thread_broadcast") && m.user && !users.get(m.user)?.bot)
+    .filter((m) => isMessage(m) && m.user && !users.get(m.user)?.bot)
     .map<RawSignal>((m) => {
       const mine = m.user === me;
       const toYou = !mine && new RegExp(`<@${me}(\\|[^>]+)?>`).test(m.text ?? "");
@@ -246,7 +264,7 @@ export function signalsFromGroupDm(me: string, groupName: string, messages: Slac
         direction: mine ? "outbound" : "inbound",
         externalId: `slack-${channel}-${m.ts}`,
         occurredAt: Math.round(Number(m.ts) * 1000),
-        text: slackText(m.text!, users),
+        ...contentOf(m, users),
         from: { name: groupName, group: `slack-group-${channel}` },
         ...(mine ? {} : { author: users.get(m.user!)?.name, authorId: m.user }),
         ...(toYou ? { toYou } : {}),

@@ -6,6 +6,7 @@ import * as followups from "./followups/[id]/[action]/route";
 import * as gmail from "./gmail/[action]/route";
 import * as loops from "./loops/[id]/[action]/route";
 import * as mcp from "./mcp/route";
+import * as media from "./media/route";
 import * as chats from "./chats/route";
 import * as filters from "./filters/[action]/route";
 import * as labels from "./labels/[action]/route";
@@ -34,6 +35,7 @@ export const ROUTES: [string, Module][] = [
   ["/api/labels/:action", labels],
   ["/api/loops/:id/:action", loops],
   ["/api/mcp", mcp],
+  ["/api/media", media],
   ["/api/onboarding/backtest", backtest],
   ["/api/onboarding/profile", profile],
   ["/api/people/:id/:action", people],

@@ -1,4 +1,6 @@
 import type { Tls } from "@/mail/autoconfig";
+import type { Attachment } from "@/engine/types";
+import { type MailAttachment } from "@/mail/parse";
 export interface ServerRow {
     host: string;
     port: number;
@@ -49,6 +51,8 @@ export interface StoredMessage {
     refs?: string;
     /** Why it is not a conversation ("Mailing list", "Promotions", ...), null for real mail. */
     bulk: string | null;
+    /** Its files (none: []). Undefined for mail stored before files were kept, until scanned (mail/sync.ts). */
+    attachments?: MailAttachment[];
 }
 /** The tables need DATA_DIR; without it (unit tests of other parts) there is no mail at all. */
 export declare const gmailDbAvailable: () => boolean;
@@ -124,8 +128,26 @@ export type MessageSql = {
     message_id: string | null;
     refs: string | null;
     bulk: string | null;
+    attachments?: string | null;
 };
 export declare const toStoredRow: (r: MessageSql) => StoredMessage;
+/** Mail stored before files were kept, newest first, with where it is: for the scan that fills them in. */
+export declare function unscannedMail(account: string, limit: number): {
+    id: string;
+    path: string;
+    uid: number;
+}[];
+/** Mail stored before files were kept that is nowhere any more: nothing to scan. */
+export declare function markScanned(account: string, ids: string[]): void;
+export declare function setAttachments(account: string, id: string, files: MailAttachment[]): void;
+/** The files of these messages (by id, any account), for those that have some. */
+export declare function filesOf(ids: string[]): Map<string, {
+    account: string;
+    id: string;
+    files: MailAttachment[];
+}>;
+/** One stored file of a message (GET /api/media only reads files the inbox knows of). */
+export declare function attachmentOf(account: string, id: string, part: string): MailAttachment | undefined;
 export declare function threadMessages(account: string, threadId: string): StoredMessage[];
 export interface NewsletterSender {
     account: string;
@@ -146,6 +168,9 @@ export interface MailItem {
     text: string;
     snippet: string;
     direction: "inbound" | "outbound";
+    media?: Attachment[];
+    /** text only names the media (no text). */
+    mediaText?: boolean;
 }
 /** One sender's bulk mail in one account, newest first. */
 export declare function senderMail(account: string, from: string, before?: number, limit?: number): MailItem[];

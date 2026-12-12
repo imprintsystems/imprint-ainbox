@@ -218,6 +218,51 @@ describe.skipIf(!dockerOk)("a mailbox over IMAP and SMTP", { timeout: 40_000 }, 
     expect(gdb.messagesInAccountForTests(ME).length).toBe(before + 1); // + the sent copy, read from Sent
   });
 
+  it("keeps a message's files, reads one from the mailbox when opened, and finds them for mail stored before", async () => {
+    const { syncGmail, mailSettled, resetMailRuns, gdb, st } = await load();
+    const { mailFile } = await import("./files");
+    const { GET } = await import("@/routes/media/route");
+    const pdf = Buffer.from("%PDF-1.4\n" + "x".repeat(3000) + "\n%%EOF");
+    const raw = Buffer.from(
+      [
+        `From: Bob Weber <bob@bob.example>`, `To: ${ME}`, "Subject: The contract", "Message-ID: <f1@bob.example>", `Date: ${new Date().toUTCString()}`, "MIME-Version: 1.0",
+        'Content-Type: multipart/mixed; boundary="B"', "", "--B", "Content-Type: text/plain; charset=utf-8", "", "Signed version attached.", "--B",
+        'Content-Type: application/pdf; name="Contract.pdf"', 'Content-Disposition: attachment; filename="Contract.pdf"', "Content-Transfer-Encoding: base64", "",
+        pdf.toString("base64").replace(/.{76}/g, "$&\r\n"), "--B--", "",
+      ].join("\r\n"),
+    );
+    await admin.append("INBOX", raw, [], new Date());
+    await syncGmail(st.db(), true);
+    const sig = () => st.db().signals.find((s) => s.rawText === "Signed version attached.");
+    expect(sig()?.media).toEqual([{ kind: "file", name: "Contract.pdf", mime: "application/pdf", size: expect.any(Number), src: expect.stringMatching(/^mail:/) }]);
+
+    const src = sig()!.media![0].src!;
+    const id = src.split("/")[1];
+    const f = await mailFile(ME, decodeURIComponent(id), "2");
+    expect(f.bytes.equals(pdf)).toBe(true);
+    const res = await GET(new Request(`http://x/api/media?src=${encodeURIComponent(src)}&download=1`));
+    expect(res.status).toBe(200);
+    expect(res.headers.get("content-disposition")).toContain("attachment");
+    expect(Buffer.from(await res.arrayBuffer()).equals(pdf)).toBe(true);
+    const part = await GET(new Request(`http://x/api/media?src=${encodeURIComponent(src)}`, { headers: { range: "bytes=0-7" } }));
+    expect(part.status).toBe(206);
+    expect(Buffer.from(await part.arrayBuffer()).toString()).toBe("%PDF-1.4");
+    expect((await GET(new Request(`http://x/api/media?src=${encodeURIComponent(src.replace(/\/2$/, "/9"))}`))).status).toBe(404);
+
+    // As stored by a version that kept no files: they are found again, and the conversation shows them.
+    await mailSettled();
+    await resetMailRuns();
+    gdb.gmailDb().exec("UPDATE gmail_messages SET attachments = NULL");
+    delete sig()!.media;
+    await syncGmail(st.db(), true);
+    await until("the files of earlier mail to be read", async () => {
+      await mailSettled();
+      return gdb.unscannedMail(ME, 1).length === 0 && !!sig()?.media;
+    });
+    expect(sig()?.media?.[0]).toMatchObject({ name: "Contract.pdf" });
+    expect(gdb.messagesInAccountForTests(ME).filter((m) => m.attachments === undefined)).toEqual([]);
+  });
+
   it("disconnecting deletes the mailbox's mail and password", async () => {
     const { disconnectAccount, gdb, st } = await load();
     await disconnectAccount(st.db(), ME);

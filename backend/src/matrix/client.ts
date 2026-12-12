@@ -23,6 +23,8 @@ const CATCH_UP_PER_STEP = 40;
 interface SyncState {
   since: string | null;
   filterId?: string;
+  /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
+  filterKey?: string;
   rooms: Record<string, RoomCache>;
 }
 
@@ -71,9 +73,38 @@ export async function mx<T>(store: Store, method: string, path: string, body?: u
   return (text ? JSON.parse(text) : {}) as T;
 }
 
-/** Send a text into a bridged room. Only called through sendChat (guards + DRY_RUN). */
-export async function sendText(store: Store, roomId: string, text: string) {
-  await mx(store, "PUT", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${randomUUID()}`, { msgtype: "m.text", body: text });
+/**
+ * Send a text into a bridged room, as a quoted reply to `replyTo` (a Matrix event id) if given: the
+ * WhatsApp bridge sends it as a WhatsApp reply. Only called through sendChat (guards + DRY_RUN).
+ */
+export async function sendText(store: Store, roomId: string, text: string, replyTo?: string) {
+  const content = { msgtype: "m.text", body: text, ...(replyTo ? { "m.relates_to": { "m.in_reply_to": { event_id: replyTo } } } : {}) };
+  await mx(store, "PUT", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/send/m.room.message/${randomUUID()}`, content);
+}
+
+const MXC = /^mxc:\/\/([A-Za-z0-9.:[\]-]+)\/([A-Za-z0-9_-]+)$/;
+
+/**
+ * A photo or file of a chat, from the inbox's Matrix server (authenticated media, Matrix 1.11). With
+ * `thumb`, a picture scaled down to fit 800 px when the server makes one, else the file itself.
+ */
+export async function matrixMedia(store: Store, mxc: string, thumb = false): Promise<globalThis.Response> {
+  const m = mxc.match(MXC);
+  if (!m) throw new Error("Not a chat file address");
+  const cfg = inboxConfig();
+  const get = async (path: string) => {
+    assertMatrixRequest(store, "GET", path);
+    return fetch(cfg.matrixUrl + path, { headers: { Authorization: `Bearer ${cfg.accessToken}` }, signal: AbortSignal.timeout(120_000) });
+  };
+  const at = `${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}`;
+  if (thumb) {
+    const r = await get(`/_matrix/client/v1/media/thumbnail/${at}?width=800&height=800&method=scale`).catch(() => null);
+    if (r?.ok) return r;
+    await r?.body?.cancel().catch(() => undefined);
+  }
+  const r = await get(`/_matrix/client/v1/media/download/${at}`);
+  if (!r.ok) throw new Error(`The file isn't available (${r.status})`);
+  return r;
 }
 
 const FILTER = {
@@ -83,15 +114,20 @@ const FILTER = {
     account_data: { types: [] },
     ephemeral: { types: [] },
     state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
-    timeline: { limit: 20, types: ["m.room.message", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+    timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
   },
 };
 
+const FILTER_KEY = JSON.stringify(FILTER);
+/** What /messages reads of a room. */
+const MESSAGES_FILTER = encodeURIComponent(JSON.stringify({ types: ["m.room.message", "m.sticker"] }));
+
 async function filterId(store: Store, state: SyncState) {
-  if (state.filterId) return state.filterId;
+  if (state.filterId && state.filterKey === FILTER_KEY) return state.filterId;
   const owner = inboxConfig().ownerUserId;
   const r = await mx<{ filter_id: string }>(store, "POST", `/_matrix/client/v3/user/${encodeURIComponent(owner)}/filter`, FILTER);
   state.filterId = r.filter_id;
+  state.filterKey = FILTER_KEY;
   return r.filter_id;
 }
 
@@ -233,8 +269,23 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     });
     if (!events) continue;
     room.read = true;
+    room.media = true;
     await nameSenders(events);
     if (take(store, roomId, readRoom(roomId, room, [...events].reverse()))) touched.push(roomId);
+  }
+  // Once, after an update: chats read by versions that skipped photos, files and quoted replies are read
+  // again. As history (no card, no sorting, nothing unarchived): only what was missing is added.
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    if (room.media || !room.read || !(otherOf(room, server, own) || groupOf(roomId, room, server, own))) continue;
+    if (caught >= CATCH_UP_PER_STEP) {
+      catchUpPending = true;
+      break;
+    }
+    caught++;
+    const events = await io.messages(roomId).catch(() => null);
+    if (!events) continue;
+    room.media = true;
+    for (const sig of readRoom(roomId, room, [...events].reverse())?.signals ?? []) ingest(store, { ...sig, history: true });
   }
   for (const roomId of Object.keys(resp.rooms?.leave ?? {})) delete state.rooms[roomId];
   status.rooms = Object.keys(state.rooms).length;
@@ -261,7 +312,7 @@ export async function syncForever(signal: AbortSignal) {
       await applySync(store, state, resp, own, {
         join: (roomId) => mx(store, "POST", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/join`, {}).then(() => undefined),
         profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
-        messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${encodeURIComponent(JSON.stringify({ types: ["m.room.message"] }))}`).then((r) => r.chunk),
+        messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${MESSAGES_FILTER}`).then((r) => r.chunk),
       });
       state.since = resp.next_batch;
       kvSet("matrix", state);

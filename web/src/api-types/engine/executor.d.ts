@@ -22,7 +22,7 @@ export declare function approve(store: Store, loop: Loop, person: Person, finals
     learned: string | null;
 }>;
 export type OwnChannel = "gmail" | "whatsapp" | "linkedin" | "slack";
-export declare function sendOwn(store: Store, person: Person, channel: OwnChannel, body: string, subject?: string): Promise<void>;
+export declare function sendOwn(store: Store, person: Person, channel: OwnChannel, body: string, subject?: string, replyTo?: string): Promise<void>;
 export declare function never(store: Store, loop: Loop, person: Person, matchType: "sender" | "domain"): void;
 export declare function clarify(store: Store, loop: Loop, person: Person, answer: string): {
     learned: string | null;

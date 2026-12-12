@@ -4,9 +4,10 @@
 // the note back. A draft only fills the box; nothing is sent until the owner presses send.
 import { Fragment, useEffect, useRef, useState } from "react";
 import type { AssistAction, AssistResult } from "@/engine/assist";
-import type { Artifact, MessagePayload } from "@/engine/types";
+import type { Artifact, MessagePayload, Signal } from "@/engine/types";
 import type { CardView, Snapshot } from "@/engine/view";
 import type { ApiResult } from "@/lib/api";
+import { enterHint, sendsOnEnter, touchOnly, useEnterMode } from "@/lib/enter";
 import { AutoText } from "./artifacts";
 import { Bubble, defaultChannel, ImprintMark, ownChannels, type OwnChannel } from "./conversation";
 import { AppIcon, Avatar, channelName } from "./icons";
@@ -136,6 +137,11 @@ export function Thread({
   const [compare, setCompare] = useState<{ with: string; without?: string; showing: "with" | "without"; busy?: boolean } | null>(null);
   const [labelMenu, setLabelMenu] = useState(false);
   const [busy, setBusy] = useState(false);
+  // The WhatsApp message this reply quotes.
+  const [replyTo, setReplyTo] = useState<Signal | null>(null);
+  const [enterMode, setEnterMode] = useEnterMode(channel);
+  const quoting = replyTo && channel === "whatsapp" ? replyTo : null;
+  const byId = new Map(card.proof.map((x) => [x.externalId, x]));
   const scroller = useRef<HTMLDivElement>(null);
   const altAlone = useRef(false);
   const mail = useMail(card, scroller, labelsOnFor(state, person.account));
@@ -197,17 +203,19 @@ export function Thread({
     if (busy || !text.trim()) return;
     setBusy(true);
     let ok: boolean;
+    const quote = quoting ? { replyTo: quoting.externalId } : {};
     if (waiting && usedDraft === waiting.id && channel === msgChannel(waiting) && loop) {
       const extras = card.artifacts.filter((a) => !a.executedAt && a.id !== waiting.id).map((a) => a.id);
-      const res = await act(`/api/loops/${loop.id}/approve`, { finals: { [waiting.id]: { ...(waiting.payload as MessagePayload), body: text } }, skip: extras }, 300);
+      const res = await act(`/api/loops/${loop.id}/approve`, { finals: { [waiting.id]: { ...(waiting.payload as MessagePayload), body: text, ...quote } }, skip: extras }, 300);
       ok = !res.error;
     } else {
       const lastSubject = [...card.proof].reverse().find((s) => s.channel === "gmail" && s.subject)?.subject;
-      const res = await act(`/api/people/${person.id}/send`, { channel, body: text, draft: draftedFrom ?? undefined, subject: channel === "gmail" && lastSubject ? (lastSubject.startsWith("Re:") ? lastSubject : `Re: ${lastSubject}`) : undefined }, 300);
+      const res = await act(`/api/people/${person.id}/send`, { channel, body: text, draft: draftedFrom ?? undefined, subject: channel === "gmail" && lastSubject ? (lastSubject.startsWith("Re:") ? lastSubject : `Re: ${lastSubject}`) : undefined, ...quote }, 300);
       ok = !res.error;
     }
     if (ok) {
       setText("");
+      setReplyTo(null);
       setUsedDraft(null);
       setNote(null);
       setDraftedFrom(null);
@@ -267,11 +275,23 @@ export function Thread({
         return setMenu(false);
       }
     }
-    if ((e.metaKey || e.ctrlKey) && e.key === "Enter") {
+    if (e.key === "Escape" && quoting) {
+      e.preventDefault();
+      e.stopPropagation();
+      return setReplyTo(null);
+    }
+    if (sendsOnEnter(e, enterMode)) {
       e.preventDefault();
       void send();
     }
   };
+  const startReply = (sig: Signal) => {
+    setReplyTo(sig);
+    setChannel("whatsapp");
+    requestAnimationFrame(() => document.getElementById(composerId)?.focus());
+  };
+  const canQuote = channels.includes("whatsapp");
+  const hint = enterHint(enterMode);
   const onKeyUp = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
     if (e.key === "Alt" && altAlone.current) {
       e.preventDefault();
@@ -368,7 +388,14 @@ export function Thread({
               {sep && <div className="pb-2 pt-5 text-center text-[12px] text-faint">{label}</div>}
               {divider(sig)}
               <div className="group/mail">
-                <Bubble s={sig} person={person} earlier={old} footer={mail.labelsUnder(sig, { mobile: !!onBack, quiet: true })} />
+                <Bubble
+                  s={sig}
+                  person={person}
+                  earlier={old}
+                  footer={mail.labelsUnder(sig, { mobile: !!onBack, quiet: true })}
+                  quoted={sig.replyTo ? byId.get(sig.replyTo) : undefined}
+                  onReply={canQuote && sig.channel === "whatsapp" && sig.externalId.startsWith("matrix-") ? () => startReply(sig) : undefined}
+                />
               </div>
             </Fragment>
           );
@@ -408,6 +435,15 @@ export function Thread({
             )}
           </p>
         )}
+        {quoting && (
+          <div className="mb-1.5 flex items-center gap-2 rounded-xl border-l-[3px] border-accent bg-sunk px-3 py-1.5 text-[13px]" data-replying>
+            <span className="min-w-0 flex-1">
+              <span className="block font-medium">Replying to {quoting.direction === "outbound" ? "yourself" : (quoting.author ?? person.displayName).split(" ")[0]}</span>
+              <span className="block truncate text-muted">{quoting.rawText}</span>
+            </span>
+            <button onClick={() => setReplyTo(null)} className="rounded p-0.5 text-faint hover:text-ink" title="Cancel the reply (Esc)" aria-label="Cancel the reply"><Icon name="close" size={13} /></button>
+          </div>
+        )}
         <div className="relative flex items-end gap-2 rounded-[22px] border border-line bg-surface py-1.5 pl-2 pr-1.5">
           {channels.length > 0 && (
             <button
@@ -439,6 +475,13 @@ export function Thread({
             <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"><path d="M5 12h14M13 6l6 6-6 6" /></svg>
           </button>
         </div>
+        {!touchOnly() && (
+          <div className="mt-1 flex justify-end px-2 text-[11px] text-faint">
+            <button onClick={() => setEnterMode(enterMode === "short" ? "long" : "short")} className="hover:text-ink" title={`${hint.other} (for ${channelName(channel)})`} data-enter-mode={enterMode}>
+              {hint.now}
+            </button>
+          </div>
+        )}
       </div>
     </section>
   );
