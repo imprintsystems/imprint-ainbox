@@ -9,7 +9,7 @@
   },
   "scripts": {
     "dev": "DEV_NO_AUTH=true DATA_DIR=./data tsx watch src/server.ts",
-    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node24 --packages=external --sourcemap --outfile=dist/server.js",
+    "build": "esbuild src/server.ts --bundle --platform=node --format=esm --target=node24 --external:@fastify/static --external:@modelcontextprotocol/sdk --external:fastify --external:imapflow --external:nodemailer --external:zod --sourcemap --outfile=dist/server.js",
     "start": "node --enable-source-maps dist/server.js",
     "typecheck": "tsc --noEmit",
     "test": "vitest run",

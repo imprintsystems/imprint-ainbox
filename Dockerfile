@@ -13,6 +13,8 @@ COPY package.json pnpm-lock.yaml pnpm-workspace.yaml ./
 COPY backend/package.json backend/
 COPY web/package.json web/
 COPY boot/package.json boot/
+COPY remote/package.json remote/
+COPY desktop/package.json desktop/
 RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @ainbox/backend build && pnpm --filter @ainbox/web build

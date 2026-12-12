@@ -168,7 +168,12 @@ export function ingest(store: Store, signal: RawSignal): { outcome: IngestOutcom
   };
   store.signals.push(stored);
   if (signal.history) return { outcome: "appended" };
-  if (stored.direction === "inbound") person.archivedAt = undefined;
+  // A new message brings an archived conversation back, except WhatsApp and LinkedIn: there it stays
+  // archived, as in WhatsApp ("Keep chats archived"); archive follows the app (matrix/remote-state.ts).
+  if (stored.direction === "inbound" && person.archivedAt && signal.channel !== "whatsapp" && signal.channel !== "linkedin") {
+    person.archivedAt = undefined;
+    log(store, "ingest", `${person.displayName}: unarchived by a new ${signal.channel} message (${signal.externalId})`);
+  }
   log(store, "ingest", `${signal.channel} ${signal.direction} · ${person.displayName}`);
 
   const t = triage(signal, known);

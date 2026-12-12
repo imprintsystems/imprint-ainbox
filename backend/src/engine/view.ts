@@ -16,6 +16,7 @@ import { jobsView } from "./jobs";
 import { allLabels, labelsOf } from "./labels";
 import type { Artifact, Channel, Loop, Person, Receipt, Signal, Store } from "./types";
 import { isDryRun } from "@/db/guards";
+import { notWatched } from "./watch";
 
 export type Category = "work" | "personal" | "updates";
 
@@ -24,6 +25,10 @@ export interface ChatMeta {
   unread: boolean;
   snoozed: boolean;
   archived: boolean;
+  /** No AI on this conversation (engine/watch.ts); `watch` is the owner's own choice if they made one. */
+  notWatched: boolean;
+  watch?: "on" | "off";
+  mutedRemote: boolean;
   important: boolean;
   reason: string;
   reasonBy: "you" | "imprint";
@@ -66,6 +71,9 @@ function metaFor(store: Store, person: Person, proof: Signal[], loop: Loop | nul
     unread: !!last && last.direction === "inbound" && last.occurredAt > (person.readAt ?? 0),
     snoozed: !!person.snoozedUntil && person.snoozedUntil > t,
     archived: !!person.archivedAt,
+    notWatched: notWatched(person),
+    watch: person.watch,
+    mutedRemote: !!person.mutedRemote,
     labels: labelsOf(store, person, loop, t),
   };
 }

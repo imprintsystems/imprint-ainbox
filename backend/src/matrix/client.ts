@@ -13,6 +13,7 @@ import { ownRemoteIds } from "@/bridges/login";
 import { savedNameOf } from "@/bridges/names";
 import { ownWhatsAppLid } from "@/bridges/own";
 import { normPhone } from "@/engine/stitcher";
+import { applyMutes, applyReceipts, applyRoomAccountData, ARCHIVE_TAG, logRemote, mutedRooms, personOfRoom, roomOf } from "./remote-state";
 import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
 
 const LOOKBACK_DAYS = 14;
@@ -31,8 +32,9 @@ interface SyncState {
 
 interface SyncResponse {
   next_batch: string;
+  account_data?: { events?: MatrixEvent[] };
   rooms?: {
-    join?: Record<string, { summary?: { "m.heroes"?: string[]; "m.joined_member_count"?: number }; state?: { events?: MatrixEvent[] }; timeline?: { events?: MatrixEvent[]; limited?: boolean } }>;
+    join?: Record<string, { summary?: { "m.heroes"?: string[]; "m.joined_member_count"?: number }; state?: { events?: MatrixEvent[] }; timeline?: { events?: MatrixEvent[]; limited?: boolean }; account_data?: { events?: MatrixEvent[] }; ephemeral?: { events?: MatrixEvent[] } }>;
     invite?: Record<string, { invite_state?: { events?: MatrixEvent[] } }>;
     leave?: Record<string, unknown>;
   };
@@ -110,10 +112,12 @@ export async function matrixMedia(store: Store, mxc: string, thumb = false): Pro
 
 const FILTER = {
   presence: { types: [] },
-  account_data: { types: [] },
+  // Mutes (push rules), archive and "marked unread" (room tags and account data), and the owner's read
+  // receipts: what the owner does in the apps themselves, set by the bridges as the owner (remote-state.ts).
+  account_data: { types: ["m.push_rules"] },
   room: {
-    account_data: { types: [] },
-    ephemeral: { types: [] },
+    account_data: { types: ["m.tag", "m.marked_unread", "com.famedly.marked_unread"] },
+    ephemeral: { types: ["m.receipt"] },
     state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
     timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
   },
@@ -169,6 +173,7 @@ function take(store: Store, roomId: string, read: ReturnType<typeof signalsFromR
 }
 
 export async function applySync(store: Store, state: SyncState, resp: SyncResponse, remoteIds: Partial<Record<BridgeName, string>>, io: SyncIo) {
+  current = state;
   const { ownerUserId: owner, serverName: server } = inboxConfig();
   for (const [roomId, inv] of Object.entries(resp.rooms?.invite ?? {})) {
     const me = inv.invite_state?.events?.find((e) => e.type === "m.room.member" && e.state_key === owner);
@@ -292,6 +297,17 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     room.media = true;
     for (const sig of readRoom(roomId, room, [...events].reverse())?.signals ?? []) ingest(store, { ...sig, history: true });
   }
+  // What the owner did in the apps themselves: archive, marked unread, read, mute.
+  const changes: string[] = [];
+  for (const [roomId, r] of joined) {
+    const room = state.rooms[roomId];
+    if (!room) continue;
+    if (r.account_data?.events?.length) changes.push(...applyRoomAccountData(store, roomId, (room.remote ??= {}), r.account_data.events));
+    if (r.ephemeral?.events?.length) applyReceipts(store, roomId, owner, r.ephemeral.events);
+  }
+  const rules = resp.account_data?.events?.find((e) => e.type === "m.push_rules");
+  if (rules) changes.push(...applyMutes(store, mutedRooms(rules.content)));
+  logRemote(store, changes);
   for (const roomId of Object.keys(resp.rooms?.leave ?? {})) delete state.rooms[roomId];
   status.rooms = Object.keys(state.rooms).length;
   status.chats = Object.keys(store.chatRoutes ?? {}).filter((k) => store.chatRoutes![k].startsWith("matrix:")).length;
@@ -327,6 +343,88 @@ export function repairOwnMessages(store: Store, ghosts: Set<string>): number {
   return touched.size;
 }
 
+// ---- the other direction: what the owner does here, in the app (the bridge passes it on)
+
+const enc = encodeURIComponent;
+const ownerPath = () => `/_matrix/client/v3/user/${enc(inboxConfig().ownerUserId)}/rooms`;
+
+/** The latest message of this person's chat that came through Matrix (what a read receipt points at). */
+function lastMatrixEvent(store: Store, person: Person): string | undefined {
+  let best: { at: number; id: string } | undefined;
+  for (const s of store.signals) if (s.personId === person.id && s.externalId.startsWith("matrix-") && (!best || s.occurredAt >= best.at)) best = { at: s.occurredAt, id: s.externalId.slice("matrix-".length) };
+  return best?.id;
+}
+
+/** Read here: read in WhatsApp/LinkedIn too (the contact sees it as read, as when reading on the phone). */
+export async function readInApp(store: Store, person: Person) {
+  const r = roomOf(store, person);
+  const ev = r && lastMatrixEvent(store, person);
+  if (!r || !ev) return;
+  await mx(store, "POST", `/_matrix/client/v3/rooms/${enc(r.roomId)}/receipt/m.read/${enc(ev)}`, {});
+  const room = current?.rooms[r.roomId];
+  if (room?.remote?.markedUnread) {
+    await mx(store, "PUT", `${ownerPath()}/${enc(r.roomId)}/account_data/m.marked_unread`, { unread: false });
+    room.remote.markedUnread = false;
+  }
+}
+
+/** Marked unread here: marked unread in the app too. */
+export async function unreadInApp(store: Store, person: Person) {
+  const r = roomOf(store, person);
+  if (!r) return;
+  await mx(store, "PUT", `${ownerPath()}/${enc(r.roomId)}/account_data/m.marked_unread`, { unread: true });
+  const room = current?.rooms[r.roomId];
+  if (room) (room.remote ??= {}).markedUnread = true;
+}
+
+/** Archived (or not) here: the same in WhatsApp. LinkedIn's bridge can't archive, so it stays in Imprint there. */
+export async function archiveInApp(store: Store, person: Person, archived: boolean) {
+  const r = roomOf(store, person);
+  if (!r || r.app !== "whatsapp") return;
+  const path = `${ownerPath()}/${enc(r.roomId)}/tags/${ARCHIVE_TAG}`;
+  if (archived) await mx(store, "PUT", path, { order: 0.5 });
+  else await mx(store, "DELETE", path);
+  const room = current?.rooms[r.roomId];
+  // Our own change coming back in /sync is not news.
+  if (room) (room.remote ??= {}).archived = archived;
+}
+
+/** Fire and forget from the routes: a failure is logged, the owner's action here already happened. */
+export function toApp(store: Store, what: string, work: Promise<unknown>) {
+  void work.catch((e: Error) => log(store, "guard_block", `Couldn't pass "${what}" on to the app: ${e.message}`));
+}
+
+let rulesRead = false;
+/**
+ * Once per room (inboxes from before archive sync) and once per start (mutes): the current archive tags
+ * and push rules, which an incremental /sync doesn't repeat. A chat archived here but not in WhatsApp is
+ * archived there now (Imprint's earlier archive wins once); LinkedIn's stay as they are.
+ */
+async function readRemoteOnce(store: Store, state: SyncState) {
+  if (!rulesRead) {
+    const rules = await mx<unknown>(store, "GET", "/_matrix/client/v3/pushrules/").catch(() => null);
+    if (rules) {
+      logRemote(store, applyMutes(store, mutedRooms(rules)));
+      rulesRead = true;
+    }
+  }
+  let n = 0;
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    if (room.remoteRead) continue;
+    if (n++ >= CATCH_UP_PER_STEP) break;
+    const tags = await mx<{ tags?: Record<string, unknown> }>(store, "GET", `${ownerPath()}/${enc(roomId)}/tags`).catch(() => null);
+    if (!tags) continue;
+    room.remoteRead = true;
+    const seen = (room.remote ??= {});
+    logRemote(store, applyRoomAccountData(store, roomId, seen, [{ type: "m.tag", content: { tags: tags.tags ?? {} } }]));
+    const person = personOfRoom(store, roomId);
+    if (person?.archivedAt && !seen.archived) {
+      const r = roomOf(store, person);
+      if (r?.app === "whatsapp") toApp(store, "archive", archiveInApp(store, person, true));
+    }
+  }
+}
+
 /** Runs for the life of the process. */
 export async function syncForever(signal: AbortSignal) {
   if (status.running) return;
@@ -351,6 +449,7 @@ export async function syncForever(signal: AbortSignal) {
         profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
         messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${MESSAGES_FILTER}`).then((r) => r.chunk),
       });
+      await readRemoteOnce(store, state);
       state.since = resp.next_batch;
       kvSet("matrix", state);
       status.lastSyncAt = Date.now();

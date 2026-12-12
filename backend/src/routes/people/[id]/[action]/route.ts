@@ -7,6 +7,8 @@ import { setImportance } from "@/engine/importance";
 import { setLabel } from "@/engine/labels";
 import { ACTIVE_STATES } from "@/engine/types";
 import { respond } from "../../../http";
+import { archiveInApp, readInApp, toApp, unreadInApp } from "@/matrix/client";
+import { notWatched, NotWatched, setWatched } from "@/engine/watch";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string; action: string }> }) {
   const { id, action } = await ctx.params;
@@ -21,6 +23,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; ac
         const text = String(body.body ?? "");
         await sendOwn(store, person, channel, text, body.subject ? String(body.subject) : undefined, typeof body.replyTo === "string" ? body.replyTo : undefined);
         markRead(store, person);
+        toApp(store, "read", readInApp(store, person));
         // Sent from a draft Imprint wrote (the reply box's Draft reply): what the owner changed is how they write.
         if (typeof body.draft === "string" && body.draft.trim()) {
           const lens = await learnFromSentDraft(store, person, body.draft, text, channel);
@@ -28,17 +31,29 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; ac
         }
         return;
       }
+      // Read, unread and archive are passed on to WhatsApp/LinkedIn (matrix/client.ts; LinkedIn can't archive).
       case "read":
         markRead(store, person);
+        toApp(store, "read", readInApp(store, person));
         return;
       case "unread":
         person.readAt = 0;
+        toApp(store, "unread", unreadInApp(store, person));
         return;
       case "archive":
         archive(store, person);
+        toApp(store, "archive", archiveInApp(store, person, true));
         return;
       case "unarchive":
         person.archivedAt = undefined;
+        toApp(store, "unarchive", archiveInApp(store, person, false));
+        return;
+      // Not watched: no AI on this conversation (engine/watch.ts). The owner's choice wins over a mute in the app.
+      case "unwatch":
+        setWatched(store, person, false);
+        return;
+      case "watch":
+        setWatched(store, person, true);
         return;
       case "snooze":
         snooze(store, person);
@@ -47,6 +62,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; ac
         person.snoozedUntil = undefined;
         return;
       case "handoff":
+        if (notWatched(person)) throw new NotWatched("Hand off");
         await handOff(store, person, String(body.instruction ?? ""));
         return;
       case "takeback":

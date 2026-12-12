@@ -93,6 +93,11 @@ export function assertMatrixRequest(store: Store, method: string, path: string) 
   if (method === "POST" && new RegExp(`^${MATRIX_ROOM}/join$`).test(p)) return;
   if (method === "POST" && /^\/_matrix\/client\/v3\/user\/[^/]+\/filter$/.test(p)) return;
   if (method === "PUT" && new RegExp(`^${MATRIX_ROOM}/send/m\\.room\\.message/[^/]+$`).test(p) && !isDryRun()) return;
+  // Read, unread and archive passed on to the app (the owner did it here): nothing is sent to anyone but
+  // the read mark, as when reading on the phone. Only the archive tag, only "marked unread".
+  if (method === "POST" && new RegExp(`^${MATRIX_ROOM}/receipt/m\\.read/[^/]+$`).test(p)) return;
+  if (method === "PUT" && /^\/_matrix\/client\/v3\/user\/[^/]+\/rooms\/[^/]+\/account_data\/m\.marked_unread$/.test(p)) return;
+  if ((method === "PUT" || method === "DELETE") && /^\/_matrix\/client\/v3\/user\/[^/]+\/rooms\/[^/]+\/tags\/m\.lowpriority$/.test(p)) return;
   log(store, "guard_block", `Matrix: ${method} ${p} blocked${p.includes("/send/") ? " while DRY_RUN is on" : ""}`);
   throw new Gate2Error("reply_whatsapp");
 }

@@ -21,6 +21,13 @@ export interface RoomCache {
     members: Record<string, string>;
     heroes?: string[];
     joinedCount?: number;
+    /** What the owner did in the app itself, last seen (archive, marked unread): remote-state.ts. */
+    remote?: {
+        archived?: boolean;
+        markedUnread?: boolean;
+    };
+    /** Its archive state was read once (inboxes from before archive sync). */
+    remoteRead?: boolean;
 }
 export declare function decodeLocalpart(s: string): string;
 /** "@whatsapp_33612345678:x" -> { bridge: "whatsapp", remoteId: "33612345678" }; bots and others -> null. */

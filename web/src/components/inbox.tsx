@@ -118,6 +118,7 @@ function Row({ c, now, active, onClick, onArchive, onSnooze, onDraft, showAccoun
             {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-unread" aria-label="Unread" />}
             <span className={`max-w-[70%] shrink-0 truncate ${unread ? "font-semibold" : "font-medium"}`}>{c.person.displayName}</span>
             {c.person.sample && <SampleTag />}
+            {c.meta.notWatched && <span className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] text-faint" title="Not watched: no AI on this conversation" data-not-watched>no AI</span>}
             {showAccount && c.person.account && <AccountChip email={c.person.account} />}
             {openLoop(c) && c.loop.decayLabel && <span className="min-w-0 truncate text-[12px] text-warn">{c.loop.decayLabel}</span>}
             <span className="flex-1" />

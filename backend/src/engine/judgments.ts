@@ -1,5 +1,6 @@
 import { llmChat } from "@/integrations/llm";
 import { sortingChoice, type SortingChoice } from "@/settings/providers";
+import { notWatched } from "./watch";
 import { confidentRead } from "./asks";
 import { log, now } from "@/db/store";
 import type { Channel, Person, Role, Signal, Store } from "./types";
@@ -277,7 +278,7 @@ export function useQuota(store: Store, what: "judged" | "drafts", max: number): 
 
 export async function judge(store: Store, person: Person, ask: Ask | null = typesafeMode() === "live" ? liveAsk : typesafeMode() === "local" ? localAsk : typesafeMode() === "mock" ? mockAsk : null): Promise<Judgment | null> {
   // Groups are sorted by code only (groupImportance): mentions and replies, never their whole text out.
-  if (!ask || person.sample || person.group || store.owner.plain) return null;
+  if (!ask || person.sample || person.group || store.owner.plain || notWatched(person)) return null;
   const key = judgmentKey(store, person);
   if (!key) return null;
   const mode = typesafeMode();

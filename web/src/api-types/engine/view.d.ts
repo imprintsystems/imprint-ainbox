@@ -6,6 +6,10 @@ export interface ChatMeta {
     unread: boolean;
     snoozed: boolean;
     archived: boolean;
+    /** No AI on this conversation (engine/watch.ts); `watch` is the owner's own choice if they made one. */
+    notWatched: boolean;
+    watch?: "on" | "off";
+    mutedRemote: boolean;
     important: boolean;
     reason: string;
     reasonBy: "you" | "imprint";

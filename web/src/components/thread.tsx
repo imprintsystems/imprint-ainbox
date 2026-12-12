@@ -344,6 +344,16 @@ export function Thread({
             />
           )}
         </div>
+        {/* Not watched: no AI on this conversation (sorting by patterns only, no automatic drafts, hidden from Claude Code). */}
+        <button
+          onClick={() => act(`/api/people/${person.id}/${card.meta.notWatched ? "watch" : "unwatch"}`)}
+          className={`rounded-lg px-2 py-1 text-[12px] hover:bg-sunk hover:text-ink ${card.meta.notWatched ? "text-ink" : "text-faint"}`}
+          title={card.meta.notWatched ? `Not watched${card.meta.mutedRemote && !card.meta.watch ? " (muted on WhatsApp)" : ""}: no AI works on this conversation. Click to let Imprint watch it.` : "Watched: Imprint sorts it and prepares drafts. Click to turn AI off for this conversation."}
+          aria-pressed={card.meta.notWatched}
+          data-watch-toggle
+        >
+          {card.meta.notWatched ? "No AI" : "AI on"}
+        </button>
         <button onClick={() => act(`/api/people/${person.id}/${card.meta.unread ? "read" : "unread"}`)} className="rounded-lg p-1.5 text-muted hover:bg-sunk hover:text-ink" title={card.meta.unread ? "Mark read" : "Mark unread (U)"} aria-label="Mark unread">
           <Icon name="unread" size={17} />
         </button>

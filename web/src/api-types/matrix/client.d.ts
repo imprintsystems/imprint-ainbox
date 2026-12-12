@@ -1,4 +1,4 @@
-import { type Store } from "@/engine/types";
+import { type Person, type Store } from "@/engine/types";
 import { type BridgeName } from "@/config";
 import { type MatrixEvent, type RoomCache } from "./rooms";
 interface SyncState {
@@ -10,6 +10,9 @@ interface SyncState {
 }
 interface SyncResponse {
     next_batch: string;
+    account_data?: {
+        events?: MatrixEvent[];
+    };
     rooms?: {
         join?: Record<string, {
             summary?: {
@@ -22,6 +25,12 @@ interface SyncResponse {
             timeline?: {
                 events?: MatrixEvent[];
                 limited?: boolean;
+            };
+            account_data?: {
+                events?: MatrixEvent[];
+            };
+            ephemeral?: {
+                events?: MatrixEvent[];
             };
         }>;
         invite?: Record<string, {
@@ -74,6 +83,14 @@ export declare function applySync(store: Store, state: SyncState, resp: SyncResp
  * no longer waits for a reply. Cheap when there is nothing to repair.
  */
 export declare function repairOwnMessages(store: Store, ghosts: Set<string>): number;
+/** Read here: read in WhatsApp/LinkedIn too (the contact sees it as read, as when reading on the phone). */
+export declare function readInApp(store: Store, person: Person): Promise<void>;
+/** Marked unread here: marked unread in the app too. */
+export declare function unreadInApp(store: Store, person: Person): Promise<void>;
+/** Archived (or not) here: the same in WhatsApp. LinkedIn's bridge can't archive, so it stays in Imprint there. */
+export declare function archiveInApp(store: Store, person: Person, archived: boolean): Promise<void>;
+/** Fire and forget from the routes: a failure is logged, the owner's action here already happened. */
+export declare function toApp(store: Store, what: string, work: Promise<unknown>): void;
 /** Runs for the life of the process. */
 export declare function syncForever(signal: AbortSignal): Promise<void>;
 export {};

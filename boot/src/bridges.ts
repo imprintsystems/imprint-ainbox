@@ -14,6 +14,8 @@ export interface BridgePlace {
   port: number;
   /** The bridge's own folder (absolute): its SQLite database goes there. */
   dir: string;
+  /** The double-puppeting registration's token: the bridge acts as the owner (read markers, archive and mute tags). */
+  doublePuppetToken?: string;
 }
 
 /**
@@ -40,6 +42,16 @@ export function patchBridgeConfig(yaml: string, bridge: Bridge, at: BridgePlace)
   // mautrix-linkedin creates rooms for only the 10 most recent conversations at connect (seen on a real
   // account: 11 of 58). 50 covers a busy LinkedIn user's last 14 days; older ones appear when someone writes.
   if (bridge === "linkedin") doc.setIn(["network", "sync", "create_limit"], 50);
+  // Archive, mute and read state follow the phone: archived chats get the m.lowpriority tag, and tags and
+  // mutes keep syncing after the room is made (not only once). The bridge sets them, and the owner's read
+  // markers, as the owner through double puppeting (a second registration on our own server, setup.ts).
+  // LinkedIn's bridge (v26.11) has no archive_tag: an archive done in LinkedIn doesn't reach us.
+  if (bridge === "whatsapp") doc.setIn(["network", "archive_tag"], "m.lowpriority");
+  doc.setIn(["bridge", "tag_only_on_create"], false);
+  doc.setIn(["bridge", "mute_only_on_create"], false);
+  doc.setIn(["bridge", "only_bridge_tags"], doc.createNode(["m.favourite", "m.lowpriority"]));
+  if (at.doublePuppetToken) doc.setIn(["double_puppet", "secrets"], doc.createNode({ [at.server]: `as_token:${at.doublePuppetToken}` }));
+  doc.setIn(["double_puppet", "servers"], doc.createNode({}));
   // One bridge per person, so the names from the owner's own phone contacts are the right ones (the default
   // leaves .FullName out for shared bridges). Seen on a real account: 111 of 182 contacts showed as numbers.
   if (bridge === "whatsapp") doc.setIn(["network", "displayname_template"], '{{or .FullName .BusinessName .PushName .Phone .RedactedPhone "Unknown user"}}');
@@ -52,6 +64,15 @@ export function patchRegistration(yaml: string, port: number): string {
   if (typeof doc.get("as_token") !== "string") throw new Error("registration has no as_token");
   doc.set("url", bridgeUrl(port));
   return doc.toString();
+}
+
+/**
+ * The double-puppeting registration (mautrix's "appservice method"): no address of its own; its token lets
+ * a bridge log in as the owner on our own server, which only boot and the bridges can reach.
+ */
+export function doublePuppetRegistration(server: string, token: string, hsToken: string): string {
+  const esc = server.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  return `id: doublepuppet\nurl: null\nas_token: ${token}\nhs_token: ${hsToken}\nsender_localpart: doublepuppet-${token.slice(0, 8).toLowerCase().replace(/[^a-z0-9]/g, "x")}\nrate_limited: false\nnamespaces:\n  users:\n    - regex: '@owner:${esc}'\n      exclusive: false\n`;
 }
 
 export function bridgeUrl(port: number): string {

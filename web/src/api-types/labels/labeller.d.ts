@@ -9,7 +9,6 @@ export declare const labellingOn: () => boolean;
 /** jev for labels: live TypeSafe, a keyword stand-in in mock mode, or nothing. */
 export declare function labelAsk(): Ask | null;
 export declare function trainAccount(store: Store, account: string, ask?: Ask | null): Promise<void>;
-/** New mail from the change check. Returns the labels applied, per message. */
 export declare function classifyNew(store: Store, account: string, ids: string[], ask?: Ask | null): Promise<Record<string, string[]>>;
 /**
  * A label changed in Gmail. Imprint's own writes coming back are ignored. On mail Imprint labelled, the

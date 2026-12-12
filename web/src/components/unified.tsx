@@ -40,6 +40,7 @@ function merge(a: ChatFilter, b: ChatFilter): ChatFilter {
   if (channels.length) out.channels = channels;
   if (a.unread || b.unread) out.unread = true;
   if (a.needsReply || b.needsReply) out.needsReply = true;
+  if (a.notWatched || b.notWatched) out.notWatched = true;
   const q = [a.q, b.q].filter(Boolean).join(" ").trim();
   if (q) out.q = q;
   return out;
@@ -63,6 +64,7 @@ function Row({ c, state, now, active, hide, onClick, onArchive }: { c: CardView;
           <div className="flex items-center gap-1.5">
             {unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-unread" aria-label="Unread" />}
             <span className={`min-w-0 flex-1 truncate ${unread ? "font-semibold" : "font-medium"}`}>{c.person.displayName}</span>
+            {c.meta.notWatched && <span className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] text-faint" title="Not watched: no AI on this conversation" data-not-watched>no AI</span>}
             <span className={`tabular shrink-0 text-[12px] ${unread ? "text-ink" : "text-faint"} group-hover:invisible`}>{rowTime(lastOf(c).occurredAt, now)}</span>
           </div>
           <div className="mt-0.5 flex min-w-0 items-center gap-2">
@@ -145,7 +147,7 @@ export function UnifiedInbox({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [selected?.person.id, selected?.meta.unread]);
 
-  const toggle = (k: "unread" | "needsReply") => setExtra((f) => ({ ...f, [k]: !f[k] || undefined }));
+  const toggle = (k: "unread" | "needsReply" | "notWatched") => setExtra((f) => ({ ...f, [k]: !f[k] || undefined }));
   const toggleIn = (k: "channels" | "labels", v: string) =>
     setExtra((f) => {
       const cur = (f[k] ?? []) as string[];
@@ -219,6 +221,7 @@ export function UnifiedInbox({
       <div className="relative mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]" data-filters>
         <Pill on={!!filter.unread} onClick={() => toggle("unread")}>Unread</Pill>
         {!view.filter.needsReply && <Pill on={!!filter.needsReply} onClick={() => toggle("needsReply")}>Needs reply</Pill>}
+        <Pill on={!!filter.notWatched} onClick={() => toggle("notWatched")}>No AI</Pill>
         {apps.length > 1 && !view.filter.channels?.length && (
           <span className="flex h-7 shrink-0 items-center rounded-full border border-line px-0.5">
             {apps.map((a) => (

@@ -2,7 +2,8 @@ import { autoDrafts } from "@/config";
 import { log } from "@/db/store";
 import { saveStore } from "@/db/persist";
 import { autoDraft, followupInstruction } from "@/engine/executor";
-import { scanChat, surfaceDue, tidyTitle } from "@/engine/followups";
+import { scanChat, scanChatByRules, surfaceDue, tidyTitle } from "@/engine/followups";
+import { notWatched } from "@/engine/watch";
 import { importanceOf, refreshMemory } from "@/engine/importance";
 import { judgeAll, typesafeMode, type Ask } from "@/engine/judgments";
 import { ACTIVE_STATES, type Loop, type Person, type RawSignal, type Store } from "@/engine/types";
@@ -20,7 +21,7 @@ function dropUnaskedDrafts(store: Store, loop: Loop) {
 }
 
 export async function draftImportant(store: Store, open: { loop: Loop; person: Person }[], look = recall, connected = daemonKnown, ask?: Ask | null) {
-  await Promise.all(store.people.filter((p) => !p.sample).map((p) => refreshMemory(store, p, look, connected)));
+  await Promise.all(store.people.filter((p) => !p.sample && !notWatched(p)).map((p) => refreshMemory(store, p, look, connected)));
   await judgeAll(store, open.filter((o) => o.loop.triggerType !== "followup_due").map((o) => o.person), ask);
   if ((store.importanceV ?? 0) < 2) {
     for (const f of store.followups ?? []) {
@@ -39,7 +40,7 @@ export async function draftImportant(store: Store, open: { loop: Loop; person: P
   const drafts: Promise<void>[] = [];
   for (const { loop, person } of open) {
     if (loop.state !== "ready" || tried.has(loop.id) || store.artifacts.some((a) => a.loopId === loop.id)) continue;
-    if (!importanceOf(store, person, loop).important) continue;
+    if (!importanceOf(store, person, loop).important || notWatched(person)) continue;
     tried.add(loop.id);
     drafts.push(autoDraft(store, loop, person, followupInstruction(store, loop)));
   }
@@ -99,7 +100,9 @@ function scanAll(store: Store): Promise<void> {
   const queue = store.people.filter((p) => !p.sample && !p.group && active.has(p.id));
   const worker = async () => {
     for (let p = queue.shift(); p; p = queue.shift()) {
-      await scanChat(store, p).catch(() => undefined);
+      // Not watched: promises found by patterns only, nothing sent to a model.
+      if (notWatched(p)) scanChatByRules(store, p);
+      else await scanChat(store, p).catch(() => undefined);
       saveStore(store);
     }
   };

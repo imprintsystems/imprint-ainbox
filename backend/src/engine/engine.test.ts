@@ -129,13 +129,19 @@ describe("shadow mode", () => {
 });
 
 describe("inbox", () => {
-  it("archive closes the card and a new message brings the chat back", () => {
+  it("archive closes the card; on WhatsApp a new message keeps it archived (as in WhatsApp), an email brings it back", () => {
     const { person } = loopOf("Jonas Weber", "whatsapp");
     archive(store, person);
     expect(person.archivedAt).toBeDefined();
     expect(ready().some((l) => l.personId === person.id)).toBe(false);
     ingest(store, { channel: "whatsapp", direction: "inbound", externalId: "wa-jonas-back", occurredAt: now(store), text: "Any update?", from: { name: "Jonas Weber", phone: "+4917612345678" } });
-    expect(person.archivedAt).toBeUndefined();
+    expect(person.archivedAt).toBeDefined();
+    ingest(store, { channel: "gmail", direction: "inbound", externalId: "gm-lea-1", occurredAt: now(store), subject: "Hi", text: "Quick question?", from: { name: "Lea Mail", email: "lea@mail.example" } });
+    const lea = store.people.find((p) => p.displayName === "Lea Mail")!;
+    archive(store, lea);
+    ingest(store, { channel: "gmail", direction: "inbound", externalId: "gm-lea-2", occurredAt: now(store), subject: "Re: Hi", text: "Any news?", from: { name: "Lea Mail", email: "lea@mail.example" } });
+    expect(lea.archivedAt).toBeUndefined();
+    expect(store.debug.some((d) => /Lea Mail: unarchived by a new gmail message \(gm-lea-2\)/.test(d.text))).toBe(true);
   });
 
   it("a hand-off drafts a reply that still needs your send, and can be taken back", async () => {

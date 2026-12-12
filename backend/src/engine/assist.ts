@@ -16,6 +16,7 @@ import { detectPromise, openFollowups } from "./followups";
 import { REPLY_INSTRUCTION } from "./instructions";
 import { useQuota } from "./judgments";
 import type { Person, Signal, Store, WhyItem } from "./types";
+import { notWatched } from "./watch";
 
 export type AssistAction = "draft" | "catchup" | "loose_ends";
 export const ASSIST_ACTIONS: AssistAction[] = ["draft", "catchup", "loose_ends"];
@@ -82,6 +83,12 @@ export async function assist(store: Store, person: Person, action: AssistAction,
   const chat = chatOf(store, person);
   if (!chat.length) throw new Error(`No messages with ${firstName(person)} yet`);
   if (action === "draft") return draft(store, person, opts.channel, typeof opts.intent === "string" ? opts.intent.trim().slice(0, INTENT_MAX) : "", opts.rules !== false);
+  // Not watched: the summaries come from patterns on this machine, never from a model.
+  if (notWatched(person) && action === "catchup") {
+    const scope = catchUpScope(person, chat);
+    return { action: "catchup", scope: scope.scope, count: scope.messages.length, points: catchUpByRules(store, person, scope.scope, scope.messages), by: "rules" };
+  }
+  if (notWatched(person)) return { action: "loose_ends", ...looseEndsByRules(store, person, chat), by: "rules" };
   if (action === "catchup") return catchUp(store, person, chat);
   return looseEnds(store, person, chat);
 }

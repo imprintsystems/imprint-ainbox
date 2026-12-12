@@ -6,13 +6,15 @@ import { randomBytes } from "node:crypto";
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { parse } from "yaml";
-import { BRIDGES, bridgeUrl, patchBridgeConfig, patchRegistration, type Bridge } from "./bridges.ts";
+import { BRIDGES, bridgeUrl, doublePuppetRegistration, patchBridgeConfig, patchRegistration, type Bridge } from "./bridges.ts";
 import { matrixUrl, paths, type Layout } from "./layout.ts";
 import { registerOwner } from "./matrix.ts";
 import { runOnce } from "./supervisor.ts";
 
 export interface BootState {
   registrationToken: string;
+  /** Lets the bridges act as the owner on our own server (double puppeting). Added later: absent in older data. */
+  doublePuppet?: { asToken: string; hsToken: string };
   ownerPassword: string;
 }
 
@@ -38,8 +40,14 @@ export function makeFolders(l: Layout) {
 
 export function bootState(l: Layout): BootState {
   const file = paths(l).boot;
-  if (existsSync(file)) return JSON.parse(readFileSync(file, "utf8")) as BootState;
-  const state = { registrationToken: token(), ownerPassword: token() };
+  if (existsSync(file)) {
+    const old = JSON.parse(readFileSync(file, "utf8")) as BootState;
+    if (old.doublePuppet) return old;
+    const next = { ...old, doublePuppet: { asToken: token(), hsToken: token() } };
+    writePrivate(file, JSON.stringify(next, null, 2));
+    return next;
+  }
+  const state = { registrationToken: token(), ownerPassword: token(), doublePuppet: { asToken: token(), hsToken: token() } };
   writePrivate(file, JSON.stringify(state, null, 2));
   return state;
 }
@@ -48,8 +56,11 @@ export function bootState(l: Layout): BootState {
  * Each bridge's config.yaml (made from its own example the first time, our changes applied on every
  * start) and registration.yaml (made once: it holds the tokens), copied where the Matrix server reads it.
  */
-export async function prepareBridges(l: Layout, log: (s: string) => void) {
+export async function prepareBridges(l: Layout, log: (s: string) => void, state?: BootState) {
   const p = paths(l);
+  const dp = state?.doublePuppet;
+  // Read by the Matrix server at start, next to the bridges' own registrations.
+  if (dp) writePrivate(join(p.appservices, "doublepuppet.yaml"), doublePuppetRegistration(l.server, dp.asToken, dp.hsToken));
   for (const b of BRIDGES) {
     const dir = p.bridge(b);
     const cfg = join(dir, "config.yaml");
@@ -58,7 +69,7 @@ export async function prepareBridges(l: Layout, log: (s: string) => void) {
       log(`[boot] ${b}: writing its config`);
       await runOnce(l.bin[b], ["-c", cfg, "-e"], dir);
     }
-    writePrivate(cfg, patchBridgeConfig(readFileSync(cfg, "utf8"), b, { server: l.server, matrixUrl: matrixUrl(l), port: l.bridgePorts[b], dir }));
+    writePrivate(cfg, patchBridgeConfig(readFileSync(cfg, "utf8"), b, { server: l.server, matrixUrl: matrixUrl(l), port: l.bridgePorts[b], dir, doublePuppetToken: dp?.asToken }));
     if (!existsSync(reg)) {
       log(`[boot] ${b}: registering with the Matrix server`);
       // Fills in as_token, hs_token and the provisioning secret in config.yaml, and writes the registration.

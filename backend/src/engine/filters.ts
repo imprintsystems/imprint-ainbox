@@ -22,13 +22,14 @@ export function cleanFilter(store: Store, raw: unknown): ChatFilter {
   if (channels.length) f.channels = [...new Set(channels)];
   if (r.unread === true || r.unread === "true" || r.unread === "1") f.unread = true;
   if (r.needsReply === true || r.needsReply === "true" || r.needsReply === "1") f.needsReply = true;
+  if (r.notWatched === true || r.notWatched === "true" || r.notWatched === "1") f.notWatched = true;
   const q = typeof r.q === "string" ? r.q.trim().slice(0, Q_MAX) : "";
   if (q) f.q = q;
   return f;
 }
 
 export function isEmptyFilter(f: ChatFilter): boolean {
-  return !f.labels?.length && !f.channels?.length && !f.unread && !f.needsReply && !f.q;
+  return !f.labels?.length && !f.channels?.length && !f.unread && !f.needsReply && !f.notWatched && !f.q;
 }
 
 /** Every condition holds: all labels, any of the channels, unread, needs reply, and every word somewhere in the chat. */
@@ -37,6 +38,7 @@ export function matchesFilter(c: CardView, f: ChatFilter): boolean {
   if (f.channels?.length && !f.channels.some((ch) => c.channels.includes(ch))) return false;
   if (f.unread && !c.meta.unread) return false;
   if (f.needsReply && !c.meta.labels.includes("needs_reply")) return false;
+  if (f.notWatched && !c.meta.notWatched) return false;
   if (f.q) {
     const hay = [c.person.displayName, c.person.company ?? "", ...c.proof.map((s) => `${s.author ?? ""} ${s.subject ?? ""} ${s.rawText}`)].join(" ").toLowerCase();
     if (!f.q.toLowerCase().split(/\s+/).every((w) => hay.includes(w))) return false;

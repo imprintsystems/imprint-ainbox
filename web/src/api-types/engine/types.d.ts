@@ -31,6 +31,14 @@ export interface Person {
     hue: number;
     readAt?: number;
     archivedAt?: number;
+    /**
+     * "Not watched": no AI on this conversation (no model sorting, automatic drafts, promises, facts, learned
+     * rules or labels; hidden from /mcp); patterns only, and the owner's own Draft press. "off" / "on" is the
+     * owner's choice; without one, a chat muted on WhatsApp is not watched (mutedRemote). engine/watch.ts.
+     */
+    watch?: "on" | "off";
+    /** Muted in the app itself (WhatsApp), as the bridge reports it. */
+    mutedRemote?: boolean;
     snoozedUntil?: number;
     sample?: boolean;
     importance?: "important" | "other";
@@ -67,6 +75,8 @@ export interface ChatFilter {
     channels?: Channel[];
     unread?: boolean;
     needsReply?: boolean;
+    /** Only the conversations that are not watched (no AI). */
+    notWatched?: boolean;
     q?: string;
 }
 export interface SavedFilter {

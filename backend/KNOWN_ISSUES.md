@@ -12,6 +12,16 @@
 
 Found while moving the engine out of `imprint-inbox` (2026-12-09). Small fixes were made on the way (listed last); the rest is here because it is a bigger change or needs a real account.
 
+## Read, archive and mute follow WhatsApp; "not watched" (2026-12-12)
+
+- **Double puppeting**: boot adds a registration that lets the bridges act as the owner on our own Matrix server (checked against the real Tuwunel: appservice login as @owner works). The bridges then set the owner's read marks, archive tags and mutes.
+- **WhatsApp**: read, marked unread, archive (tag m.lowpriority) and mute follow the phone both ways. A new message keeps an archived chat archived, as WhatsApp's "Keep chats archived". Chats archived in Imprint before this are archived in WhatsApp once, at the first start.
+- **LinkedIn**: read and marked unread both ways. Archive stays in Imprint (its bridge can't archive, and v26.11 has no archive_tag either, so an archive done in LinkedIn doesn't reach us). Mutes from LinkedIn: not seen to reach us.
+- **Reading here marks the chat read in WhatsApp/LinkedIn**: the contact sees it as read (blue ticks if they have them on), as when reading on the phone. Not held back by DRY_RUN (it isn't a message).
+- **Gmail and Slack**: unchanged (a new message brings an archived chat back; every such un-archive is logged with its reason).
+- **Not watched** (`engine/watch.ts`): no model sorting, automatic drafts, catch-up/loose ends by a model (patterns instead), promise detection by a model, fact lookups, rules learned from edits, learned Gmail labels; hidden from /mcp; Hand off refused; the owner's Draft press still works. Muted in WhatsApp = not watched unless the owner chose "AI on".
+- **Verified**: unit tests with simulated /sync events and the outgoing Matrix calls, the guard, the not-watched paths with a counter on every model call; the image starts with the new bridge settings and passes `pnpm e2e`. **Not verified**: on a real WhatsApp/LinkedIn account (that the bridges really send the tags, receipts and mutes as the owner, and act on ours).
+
 ## Phone access through the relay (2026-12-11)
 
 - **Verified on this machine** (`imprint-ainbox-frontend/test/e2e.ts`: Postgres, the accounts and relay service, the website, this backend in the desktop app's mode, headless browsers, development sign-in): linking the computer from the browser, one computer per account, a weak password refused, the inbox password set, a wrong password refused on the phone, the phone opening the inbox and changing it, the relay's frames unreadable, the phone remembering its key, "sign every phone out", computer off and back. Protocol unit tests in `remote/`.

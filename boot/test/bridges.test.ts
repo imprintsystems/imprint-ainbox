@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { patchBridgeConfig, patchRegistration } from "../src/bridges.ts";
+import { doublePuppetRegistration, patchBridgeConfig, patchRegistration } from "../src/bridges.ts";
 import { layoutFromEnv } from "../src/layout.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
@@ -36,9 +36,27 @@ describe.each([
     expect(cfg.logging).toEqual({ min_level: "info", writers: [{ type: "stdout", format: "json" }] });
   });
 
+  it("follows the phone's archive and mute state, as the owner (double puppeting)", () => {
+    const c = parse(patchBridgeConfig(fixture(file), bridge, { ...at(port, `/data/${bridge}`), doublePuppetToken: "dp-token" }));
+    expect(c.network.archive_tag).toBe(bridge === "whatsapp" ? "m.lowpriority" : null);
+    expect(c.bridge).toMatchObject({ tag_only_on_create: false, mute_only_on_create: false, only_bridge_tags: ["m.favourite", "m.lowpriority"] });
+    expect(c.double_puppet.secrets).toEqual({ "ainbox.local": "as_token:dp-token" });
+    expect(c.double_puppet.servers).toEqual({});
+  });
+
   it("gives the same result when applied again (every start)", () => {
     const once = patchBridgeConfig(fixture(file), bridge, at(port, `/data/${bridge}`));
     expect(patchBridgeConfig(once, bridge, at(port, `/data/${bridge}`))).toBe(once);
+  });
+});
+
+describe("double puppeting registration", () => {
+  it("lets a bridge act as the owner only, with no address of its own", () => {
+    const r = parse(doublePuppetRegistration("ainbox.local", "tok", "hs"));
+    expect(r).toMatchObject({ id: "doublepuppet", url: null, as_token: "tok", hs_token: "hs", rate_limited: false });
+    expect(r.namespaces.users).toEqual([{ regex: "@owner:ainbox\\.local", exclusive: false }]);
+    expect(new RegExp(r.namespaces.users[0].regex).test("@owner:ainbox.local")).toBe(true);
+    expect(new RegExp(`^${r.namespaces.users[0].regex}$`).test("@someone:ainbox.local")).toBe(false);
   });
 });
 

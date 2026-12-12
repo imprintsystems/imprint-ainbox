@@ -71,7 +71,7 @@ async function main() {
   log(`[boot] data in ${l.dataDir}, web and API on port ${l.port}`);
   makeFolders(l);
   const state = bootState(l);
-  await prepareBridges(l, log);
+  await prepareBridges(l, log, state);
 
   const { tuwunel, bridges, backend } = programs(l, state.registrationToken);
   let stopping = false;

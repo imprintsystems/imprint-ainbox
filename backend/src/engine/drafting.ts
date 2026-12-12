@@ -5,6 +5,7 @@ import { openFollowups } from "./followups";
 import { overlap, similarity } from "./text";
 import type { Channel, Lens, Person, Store, WhyItem } from "./types";
 import { ownVoice } from "./voice";
+import { notWatched } from "./watch";
 
 const first = (p: Person) => p.displayName.split(" ")[0];
 const CHANNEL_NAME: Partial<Record<Channel, string>> = { whatsapp: "WhatsApp", linkedin: "LinkedIn", slack: "Slack", gmail: "email" };
@@ -157,7 +158,7 @@ export function editIsMeaningful(before: string, after: string) {
  * or demo inboxes, and never in the way of the send (a failed model call learns nothing).
  */
 export async function learnFromSentDraft(store: Store, person: Person, draft: string, sent: string, channel: Channel, extract: RuleExtract = extractRule, record = addRule): Promise<Lens | null> {
-  if (person.sample || !store.chatRoutes) return null;
+  if (person.sample || !store.chatRoutes || notWatched(person)) return null;
   if (overlap(draft, sent) < REWRITE_BELOW) return null;
   return learnRuleFromEdit(store, person, draft.slice(0, 4000), sent, channel, extract, record).catch(() => null);
 }
@@ -174,6 +175,8 @@ export async function learnRuleFromEdit(
   extract: RuleExtract = extractRule,
   record: (statement: string, context: string) => Promise<boolean> = addRule,
 ): Promise<Lens | null> {
+  // Not watched: nothing about this conversation goes to a model, not even to learn from an edit.
+  if (notWatched(person)) return null;
   if (!editIsMeaningful(before, after)) return null;
   const r = await extract(before, after, person);
   if (!r) return null;

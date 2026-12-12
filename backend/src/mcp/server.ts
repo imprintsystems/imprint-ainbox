@@ -10,6 +10,7 @@ import { handOff, settleHandoffs } from "@/engine/executor";
 import { openFollowups } from "@/engine/followups";
 import type { MessagePayload, Payload, Person, Store } from "@/engine/types";
 import { cardFor, snapshot, type CardView } from "@/engine/view";
+import { notWatched } from "@/engine/watch";
 
 const text = (value: unknown) => ({ content: [{ type: "text" as const, text: typeof value === "string" ? value : JSON.stringify(value, null, 2) }] });
 const iso = (t?: number) => (t ? new Date(t).toISOString() : undefined);
@@ -37,8 +38,9 @@ function summary(c: CardView) {
   };
 }
 
+/** Not-watched conversations don't exist for the owner's tools (no AI on them, Claude Code included). */
 function findPerson(store: Store, personId: string): Person {
-  const p = store.people.find((x) => x.id === personId && !x.sample);
+  const p = store.people.find((x) => x.id === personId && !x.sample && !notWatched(x));
   if (!p) throw new Error(`No person ${personId}. Use search_chats or needs_you to find ids.`);
   return p;
 }
@@ -49,7 +51,7 @@ export function buildMcp(store: Store = db()): McpServer {
 
   mcp.registerTool("needs_you", { title: "What needs the owner", description: "Open conversations that need the owner now, most urgent first, with the reason and the prepared draft if there is one.", annotations: readOnly }, async () => {
     const s = snapshot(store);
-    return text([...s.ready, ...s.more].filter((c) => !c.person.sample && (c.meta.important || !!c.loop?.handoff)).map(summary));
+    return text([...s.ready, ...s.more].filter((c) => !c.person.sample && !c.meta.notWatched && (c.meta.important || !!c.loop?.handoff)).map(summary));
   });
 
   mcp.registerTool(
@@ -58,7 +60,7 @@ export function buildMcp(store: Store = db()): McpServer {
     async ({ query, limit }) => {
       const q = query.toLowerCase();
       const hits = store.people
-        .filter((p) => !p.sample)
+        .filter((p) => !p.sample && !notWatched(p))
         .filter((p) => [p.displayName, p.company ?? "", ...p.identifiers.emails, ...p.identifiers.phones, ...p.identifiers.linkedin].some((v) => v.toLowerCase().includes(q)) || store.signals.some((s) => s.personId === p.id && s.rawText.toLowerCase().includes(q)))
         .map((p) => cardFor(store, p.id))
         .filter((c): c is CardView => !!c)
@@ -83,7 +85,7 @@ export function buildMcp(store: Store = db()): McpServer {
   );
 
   mcp.registerTool("open_promises", { title: "Open promises", description: "Things the owner said they would do, and questions of theirs left unanswered, with due dates.", annotations: readOnly }, async () =>
-    text(openFollowups(store).map((f) => ({ personId: f.personId, person: store.people.find((p) => p.id === f.personId)?.displayName, kind: f.kind, title: f.title, quote: f.quote, due: iso(f.dueAt) }))),
+    text(openFollowups(store).filter((f) => { const p = store.people.find((x) => x.id === f.personId); return !!p && !notWatched(p); }).map((f) => ({ personId: f.personId, person: store.people.find((p) => p.id === f.personId)?.displayName, kind: f.kind, title: f.title, quote: f.quote, due: iso(f.dueAt) }))),
   );
 
   mcp.registerTool(

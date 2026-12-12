@@ -16,6 +16,7 @@ import type { Store } from "@/engine/types";
 import { gmailLabelNames } from "@/mail/labels";
 import { embed, embeddingsOn, mailText } from "./embed";
 import { loss, predict, train, type Example } from "./logistic";
+import { notWatched } from "@/engine/watch";
 
 export const LABEL_MIN = 10;
 export const TEACH_MIN = 3;
@@ -112,7 +113,7 @@ export async function trainAccount(store: Store, account: string, ask: Ask | nul
   const st = labelState(account);
   if (!st.labelsAt || Date.now() - st.labelsAt > TRAIN_EVERY_MS) await refreshLabelNames(store, account);
   const names = labelNames(account);
-  const msgs = recentMessages(account, RECENT);
+  const msgs = recentMessages(account, RECENT).filter(watchedSender(store, account));
   const positives = (id: string) => examplesFor(account, msgs, id).filter((e) => e.y === 1).length;
   if (ask)
     for (const l of names) {
@@ -146,11 +147,17 @@ export async function trainAccount(store: Store, account: string, ask: Ask | nul
 }
 
 /** New mail from the change check. Returns the labels applied, per message. */
+/** Mail from a not-watched person never goes to the embeddings model or jev (engine/watch.ts). */
+function watchedSender(store: Store, account: string) {
+  const off = new Set(store.people.filter((p) => notWatched(p) && (!p.account || p.account === account)).flatMap((p) => p.identifiers.emails.map((e) => e.toLowerCase())));
+  return (m: StoredMessage) => !off.has(m.from.toLowerCase());
+}
+
 export async function classifyNew(store: Store, account: string, ids: string[], ask: Ask | null = labelAsk()): Promise<Record<string, string[]>> {
   const ms = models(account);
   const applied: Record<string, string[]> = {};
   if (!labellingOn() || !ms.length || !ids.length) return applied;
-  const msgs = messagesById(account, ids).filter((m) => !m.labels.includes("SENT") && !m.labels.includes("DRAFT") && !m.bulk && !m.labels.some(isUserLabel));
+  const msgs = messagesById(account, ids).filter((m) => !m.labels.includes("SENT") && !m.labels.includes("DRAFT") && !m.bulk && !m.labels.some(isUserLabel)).filter(watchedSender(store, account));
   if (!msgs.length) return applied;
   const names = new Map(labelNames(account).map((l) => [l.id, l.name]));
   const vecs = await ensureVectors(account, msgs);
