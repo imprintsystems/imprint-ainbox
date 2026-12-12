@@ -17,7 +17,7 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN pnpm --filter @ainbox/backend build && pnpm --filter @ainbox/web build
 # Each program gets its own plain node_modules with only what it needs to run.
-RUN pnpm --filter @ainbox/backend deploy --prod --legacy /out/backend && pnpm --filter @ainbox/boot deploy --prod --legacy /out/boot
+RUN pnpm --filter @ainbox/backend deploy --prod --offline /out/backend && pnpm --filter @ainbox/boot deploy --prod --offline /out/boot
 
 FROM node:24-alpine
 RUN apk add --no-cache su-exec tini ca-certificates tzdata

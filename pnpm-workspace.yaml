@@ -5,3 +5,4 @@ packages:
   - desktop
 onlyBuiltDependencies:
   - esbuild
+injectWorkspacePackages: true
