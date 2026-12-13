@@ -24,7 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: System libraries for the window and the tray
-        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb
+        run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb libfuse2t64
       - uses: actions/setup-node@v4
         with:
           node-version: 24
@@ -45,6 +45,14 @@ jobs:
         run: |
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V=(--config "{\"version\":\"${GITHUB_REF_NAME#v}\"}"); else V=(); fi
           pnpm exec tauri build --bundles deb,appimage "${V[@]}"
+      - name: Update from the previous release (the release is published only if this works)
+        if: startsWith(github.ref, 'refs/tags/v')
+        run: |
+          PREV=$(curl -fsSL "https://github.com/${{ github.repository }}/releases/latest/download/latest.json" 2>/dev/null | tr -d '\n ' | sed -n 's/.*"linux-x86_64-appimage":{[^}]*"url":"\([^"]*\)".*/\1/p' || true)
+          if [ -z "$PREV" ]; then echo "No previous release with an AppImage: nothing to update from."; exit 0; fi
+          curl -fsSL -o /tmp/previous.AppImage "$PREV" && chmod +x /tmp/previous.AppImage
+          NEW=$(ls desktop/src-tauri/target/release/bundle/appimage/*.AppImage)
+          node desktop/test/update.ts /tmp/previous.AppImage "$NEW" "${GITHUB_REF_NAME#v}"
       - uses: actions/upload-artifact@v4
         with:
           name: ainbox-linux-x64

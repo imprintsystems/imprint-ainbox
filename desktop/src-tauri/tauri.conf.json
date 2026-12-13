@@ -56,7 +56,7 @@
   },
   "plugins": {
     "updater": {
-      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IEQ2MTE1MjIyQkM4RjE5MzYKUldRMkdZKzhJbElSMXBrMXk3WHI0VEloOGxUYnAvV3ZNWi9YQ1pRVUNudGtxdDJUM0dTZE1MTSsK",
+      "pubkey": "dW50cnVzdGVkIGNvbW1lbnQ6IG1pbmlzaWduIHB1YmxpYyBrZXk6IDcxMzI2MEVFRDdFRTY4Q0UKUldUT2FPN1g3bUF5Y2JnSDFMV2liNHl4c0R1SXdiRzJRSzFMMVpiRlZYUGI4WkVTNE05MlVHQzkK",
       "endpoints": [
         "https://github.com/imprintsystems/imprint-ainbox/releases/latest/download/latest.json"
       ]
