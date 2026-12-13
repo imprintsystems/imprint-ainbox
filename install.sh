@@ -72,17 +72,20 @@ case "$URL" in
   *) fail "the latest release has no Linux AppImage" ;;
 esac
 
+mkdir -p "$DIR" "$DATA/applications" "$HOME/.local/bin"
+# Downloaded next to the app (same disk), then renamed over it in one step: a running AInbox keeps
+# its old file until it restarts, and an interrupted download never leaves half an app.
+NEW="$DIR/.AInbox.AppImage.download"
+trap 'rm -rf "$TMP" "$NEW"' EXIT INT TERM
 say "Downloading AInbox ${VERSION:-}..."
-fetch "$URL" "$TMP/AInbox.AppImage"
-chmod +x "$TMP/AInbox.AppImage"
+fetch "$URL" "$NEW"
+chmod +x "$NEW"
 
 # Its icon, from inside the AppImage (extracting needs no FUSE).
-(cd "$TMP" && ./AInbox.AppImage --appimage-extract '*.png' >/dev/null 2>&1) || true
+(cd "$TMP" && "$NEW" --appimage-extract '*.png' >/dev/null 2>&1) || true
 PNG="$(find "$TMP/squashfs-root" -maxdepth 1 -name '*.png' -type f 2>/dev/null | head -n 1)"
 
-mkdir -p "$DIR" "$DATA/applications" "$HOME/.local/bin"
-# A rename, so an AInbox that is running keeps its file until it restarts.
-mv -f "$TMP/AInbox.AppImage" "$APP"
+mv -f "$NEW" "$APP"
 [ -n "$PNG" ] && cp -f "$PNG" "$ICON"
 
 cat >"$ENTRY" <<EOF
