@@ -18,6 +18,9 @@ const RELAY_URL: &str = "https://relay.imprintsystems.ai";
 pub struct Local {
     child: Child,
     stdin: Option<ChildStdin>,
+    /// Windows has no process groups: boot and everything it starts share a job, killed as one.
+    #[cfg(windows)]
+    job: Option<job::Job>,
     pub port: u16,
     token: String,
     pub started_at: Instant,
@@ -56,7 +59,8 @@ impl Local {
     pub fn start(runtime: &Path, data: &Path, test_mode: bool) -> Result<Local, String> {
         let bin = runtime.join("bin");
         let app = runtime.join("app");
-        let node = bin.join("node");
+        let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
+        let node = exe("node");
         if !node.exists() || !app.join("boot.mjs").exists() {
             return Err(format!("The app's runtime is missing ({}): reinstall Imprint", runtime.display()));
         }
@@ -78,6 +82,13 @@ impl Local {
             use std::os::unix::process::CommandExt;
             cmd.process_group(0);
         }
+        // No console window for boot, nor for the programs it starts (they share its hidden console).
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+            cmd.creation_flags(CREATE_NO_WINDOW);
+        }
         let mut child = cmd
             .arg(app.join("boot.mjs"))
             .current_dir(data)
@@ -87,9 +98,9 @@ impl Local {
             .env("AINBOX_WHATSAPP_PORT", ports[2].to_string())
             .env("AINBOX_LINKEDIN_PORT", ports[3].to_string())
             .env("AINBOX_NODE_BIN", &node)
-            .env("AINBOX_TUWUNEL_BIN", bin.join("tuwunel"))
-            .env("AINBOX_WHATSAPP_BIN", bin.join("mautrix-whatsapp"))
-            .env("AINBOX_LINKEDIN_BIN", bin.join("mautrix-linkedin"))
+            .env("AINBOX_TUWUNEL_BIN", exe("tuwunel"))
+            .env("AINBOX_WHATSAPP_BIN", exe("mautrix-whatsapp"))
+            .env("AINBOX_LINKEDIN_BIN", exe("mautrix-linkedin"))
             .env("AINBOX_BACKEND_ENTRY", app.join("server.js"))
             .env("AINBOX_WEB_DIST", app.join("web"))
             .env("AINBOX_APP_TOKEN", &token)
@@ -106,9 +117,35 @@ impl Local {
             .spawn()
             .map_err(|e| format!("Couldn't start the inbox: {e}"))?;
         let stdin = child.stdin.take();
+        // Before boot starts anything (it first prepares its folders), so its programs join the job too.
+        #[cfg(windows)]
+        let job = job::Job::for_process(&child);
         // For debugging and the tests: where it runs (never the token).
         let _ = fs::write(data.join("runtime.json"), format!("{{\"port\":{},\"pid\":{},\"appPid\":{}}}\n", ports[0], child.id(), std::process::id()));
-        Ok(Local { child, stdin, port: ports[0], token, started_at: Instant::now() })
+        Ok(Local {
+            child,
+            stdin,
+            #[cfg(windows)]
+            job,
+            port: ports[0],
+            token,
+            started_at: Instant::now(),
+        })
+    }
+
+    /// Everything boot started, boot included: SIGTERM (`gentle`) or SIGKILL to the group on Unix;
+    /// on Windows the whole job is terminated (there is no gentle signal to send).
+    fn kill_all(&self, gentle: bool) {
+        #[cfg(unix)]
+        kill_group(self.child.id(), gentle);
+        #[cfg(windows)]
+        if !gentle {
+            if let Some(j) = &self.job {
+                j.kill();
+            }
+        }
+        #[cfg(not(any(unix, windows)))]
+        let _ = gentle;
     }
 
     /// The address the window opens: the launch token becomes its cookie, then the inbox.
@@ -123,11 +160,12 @@ impl Local {
 
     /// boot died: what it started is orphaned and still holds the databases. Stop the whole group.
     pub fn clean_up_after_crash(mut self) {
-        kill_group(self.child.id(), true);
+        self.kill_all(true);
         let _ = self.child.wait();
         // Programs that ignore SIGTERM get SIGKILL after a few seconds.
+        #[cfg(unix)]
         std::thread::sleep(Duration::from_secs(3));
-        kill_group(self.child.id(), false);
+        self.kill_all(false);
     }
 
     pub fn health(&self) -> Health {
@@ -152,7 +190,7 @@ impl Local {
             }
             std::thread::sleep(Duration::from_millis(100));
         }
-        kill_group(self.child.id(), false);
+        self.kill_all(false);
         let _ = self.child.wait();
     }
 }
@@ -165,8 +203,61 @@ fn kill_group(pgid: u32, gentle: bool) {
     }
 }
 
-#[cfg(not(unix))]
-fn kill_group(_pgid: u32, _gentle: bool) {}
+#[cfg(windows)]
+mod job {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::System::JobObjects::{
+        AssignProcessToJobObject, CreateJobObjectW, JobObjectExtendedLimitInformation, SetInformationJobObject, TerminateJobObject,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
+    };
+
+    /// A job holding boot and, through inheritance, every program it starts. Closing the last handle
+    /// (this app quitting or crashing) kills them all: nothing is left holding the databases.
+    pub struct Job(HANDLE);
+    // SAFETY: a job handle is a kernel object handle, usable from any thread.
+    unsafe impl Send for Job {}
+    unsafe impl Sync for Job {}
+
+    impl Job {
+        pub fn for_process(child: &std::process::Child) -> Option<Job> {
+            // SAFETY: plain Win32 calls on a handle we own and a zeroed, correctly sized struct.
+            unsafe {
+                let h = CreateJobObjectW(std::ptr::null(), std::ptr::null());
+                if h.is_null() {
+                    return None;
+                }
+                let job = Job(h);
+                let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
+                info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+                let size = std::mem::size_of::<JOBOBJECT_EXTENDED_LIMIT_INFORMATION>() as u32;
+                if SetInformationJobObject(h, JobObjectExtendedLimitInformation, &info as *const _ as *const _, size) == 0 {
+                    return None;
+                }
+                if AssignProcessToJobObject(h, child.as_raw_handle() as HANDLE) == 0 {
+                    return None;
+                }
+                Some(job)
+            }
+        }
+
+        pub fn kill(&self) {
+            // SAFETY: our own job handle; a job with nothing left in it is fine.
+            unsafe {
+                TerminateJobObject(self.0, 1);
+            }
+        }
+    }
+
+    impl Drop for Job {
+        fn drop(&mut self) {
+            // SAFETY: closed once, here.
+            unsafe {
+                CloseHandle(self.0);
+            }
+        }
+    }
+}
 
 pub fn runtime_dir(resources: PathBuf) -> PathBuf {
     if let Ok(p) = std::env::var("IMPRINT_DESKTOP_RUNTIME") {

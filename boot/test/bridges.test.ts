@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { parse } from "yaml";
-import { doublePuppetRegistration, patchBridgeConfig, patchRegistration } from "../src/bridges.ts";
+import { doublePuppetRegistration, patchBridgeConfig, patchRegistration, sqliteFileUri } from "../src/bridges.ts";
 import { layoutFromEnv } from "../src/layout.ts";
 
 const fixture = (name: string) => readFileSync(join(import.meta.dirname, "fixtures", name), "utf8");
@@ -82,5 +82,14 @@ describe("layout", () => {
     const l = layoutFromEnv({ AINBOX_DATA: "/tmp/x", PORT: "9000", AINBOX_MATRIX_PORT: "7000", AINBOX_WHATSAPP_BIN: "/opt/wa" });
     expect(l).toMatchObject({ dataDir: "/tmp/x", port: 9000, matrixPort: 7000 });
     expect(l.bin.whatsapp).toBe("/opt/wa");
+  });
+});
+
+describe("sqliteFileUri", () => {
+  it("keeps Unix paths as they are", () => {
+    expect(sqliteFileUri("/data/whatsapp/bridge.db")).toBe("file:/data/whatsapp/bridge.db");
+  });
+  it("gives Windows paths SQLite's file:///C:/ form", () => {
+    expect(sqliteFileUri("C:\\Users\\A B\\AppData\\whatsapp/bridge.db")).toBe("file:///C:/Users/A%20B/AppData/whatsapp/bridge.db");
   });
 });

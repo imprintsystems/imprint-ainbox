@@ -46,7 +46,7 @@ export class Program {
   private launch() {
     const { name, cmd, args, cwd, env } = this.spec;
     const startedAt = Date.now();
-    const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     this.child = child;
     for (const stream of [child.stdout, child.stderr]) createInterface({ input: stream }).on("line", (line) => this.log(`[${name}] ${line}`));
     child.on("error", (e) => this.log(`[${name}] could not start: ${e.message}`));
@@ -81,7 +81,7 @@ export class Program {
 /** Run a program once to completion (bridge config generation); rejects with its output on failure. */
 export function runOnce(cmd: string, args: string[], cwd: string): Promise<string> {
   return new Promise((resolve, reject) => {
-    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"] });
+    const child = spawn(cmd, args, { cwd, stdio: ["ignore", "pipe", "pipe"], windowsHide: true });
     let out = "";
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (out += d));

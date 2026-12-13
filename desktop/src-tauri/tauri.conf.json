@@ -23,7 +23,8 @@
       "deb",
       "appimage",
       "dmg",
-      "app"
+      "app",
+      "nsis"
     ],
     "icon": [
       "icons/32x32.png",
@@ -37,6 +38,11 @@
     },
     "macOS": {
       "minimumSystemVersion": "13.0"
+    },
+    "windows": {
+      "nsis": {
+        "installMode": "currentUser"
+      }
     },
     "linux": {
       "deb": {

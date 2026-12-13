@@ -19,6 +19,15 @@ export interface BridgePlace {
 }
 
 /**
+ * An SQLite file URI. Unix: `file:/abs/path`. Windows (a drive letter, backslashes): SQLite wants
+ * `file:///C:/abs/path`, with forward slashes and spaces escaped.
+ */
+export function sqliteFileUri(path: string): string {
+  if (!/^[A-Za-z]:[\\/]/.test(path)) return `file:${path}`;
+  return `file:///${encodeURI(path.replace(/\\/g, "/"))}`;
+}
+
+/**
  * Our changes on top of a bridge's example config: talk to our own Matrix server on this machine,
  * listen on 127.0.0.1 only, SQLite inside its folder, history import on, encryption off, only the
  * owner may use it, info logs on stdout. Safe to apply again on every start (it only sets values).
@@ -32,7 +41,7 @@ export function patchBridgeConfig(yaml: string, bridge: Bridge, at: BridgePlace)
   doc.setIn(["appservice", "hostname"], "127.0.0.1");
   doc.setIn(["appservice", "port"], at.port);
   doc.setIn(["database", "type"], "sqlite3-fk-wal");
-  doc.setIn(["database", "uri"], `file:${at.dir}/bridge.db?_txlock=immediate`);
+  doc.setIn(["database", "uri"], `${sqliteFileUri(`${at.dir}/bridge.db`)}?_txlock=immediate`);
   doc.setIn(["bridge", "permissions"], doc.createNode({ [`@owner:${at.server}`]: "admin" }));
   doc.setIn(["backfill", "enabled"], true);
   doc.setIn(["encryption", "allow"], false);

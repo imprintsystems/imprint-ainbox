@@ -1,6 +1,6 @@
 # desktop
 
-Imprint on your computer (Linux, macOS on Apple Silicon). Tauri 2.
+Imprint on your computer (Linux, macOS on Apple Silicon, Windows x64). Tauri 2.
 
 - **First launch** (`chooser/index.html`): "I have a server" (the window then shows that server's inbox) or "Run it on this computer".
 - **Run it here**: the app starts the same programs as the server image in the background (the Matrix server, the WhatsApp and LinkedIn bridges, the inbox) through `boot`, on free ports on 127.0.0.1, with its data in the app's data folder (`~/.local/share/ai.imprint.inbox/inbox` on Linux, `~/Library/Application Support/ai.imprint.inbox/inbox` on macOS) and its log in `logs/runtime.log` there. No login: the app opens the inbox with a launch token that becomes its window's cookie, and the inbox answers nothing addressed to another name (`backend/src/server.ts`, `localApp`).
@@ -17,6 +17,17 @@ cd src-tauri && cargo build        # the app (debug)
 node test/e2e.ts                   # the real app under xvfb-run: run it here, crash, restart, my server
 pnpm exec tauri build --bundles deb,appimage   # Linux packages
 ```
+
+Windows (x64): nobody publishes Windows builds of the Matrix server or the bridges, so they are compiled from the pinned tags (Tuwunel `v2.1.0`, mautrix `v0.2611.0`). Needs Rust with the MSVC tools, LLVM (`LIBCLANG_PATH`), CMake, Go and a MinGW gcc (the bridges' SQLite is cgo):
+
+```sh
+# Tuwunel: jemalloc, io_uring and systemd don't exist on Windows; a local-only server needs none of the rest
+cargo build --release --locked -p tuwunel --no-default-features --features brotli_compression,gzip_compression,zstd_compression,lz4_compression,bzip2_compression,element_hacks,markdown,media_thumbnail,url_preview,release_max_log_level
+# each bridge (whatsapp, linkedin): pure-Go olm, cgo for SQLite
+CGO_ENABLED=1 go build -tags goolm -o mautrix-whatsapp.exe ./cmd/mautrix-whatsapp
+```
+
+Put the three `.exe` in one folder, then `AINBOX_WINDOWS_BINS=<folder> node scripts/runtime.ts win32-x64` and `pnpm exec tauri build --bundles nsis` (an installer for the current user, no admin rights). On Windows, stopping is not gentle: boot's programs are terminated (there is no SIGTERM), and a Job Object takes the place of the process group, so nothing outlives the app.
 
 macOS: see `.github/workflows/desktop.yml` (Tuwunel has no macOS build and is compiled there; the bridges' own macOS releases are checked against their checksums). The macOS package is not signed yet: macOS asks for confirmation the first time (right-click → Open).
 

@@ -14,7 +14,13 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Only what a program needs from our environment; the backend gets all of it (its settings live there). */
 function baseEnv(): NodeJS.ProcessEnv {
   const { PATH, HOME, TZ, LANG } = process.env;
-  return Object.fromEntries(Object.entries({ PATH, HOME, TZ, LANG }).filter(([, v]) => v !== undefined));
+  // Windows programs need these to run at all (Go's networking and crypto load system DLLs through
+  // SystemRoot; temp files and the user's folders come from the others).
+  const win =
+    process.platform === "win32"
+      ? Object.fromEntries(["SystemRoot", "SystemDrive", "windir", "TEMP", "TMP", "USERPROFILE", "LOCALAPPDATA", "APPDATA", "PATHEXT", "ComSpec"].map((k) => [k, process.env[k]]))
+      : {};
+  return Object.fromEntries(Object.entries({ PATH, HOME, TZ, LANG, ...win }).filter(([, v]) => v !== undefined));
 }
 
 export function programs(l: Layout, registrationToken: string) {

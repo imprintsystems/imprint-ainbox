@@ -1,10 +1,13 @@
 // Puts together what the desktop app runs in the background, in src-tauri/runtime/ (bundled as a
 // resource): Node, the Matrix server and the two bridges, and the inbox itself (boot, backend, web).
-//   node scripts/runtime.ts [linux-x64 | linux-arm64 | darwin-arm64]   (default: this machine)
+//   node scripts/runtime.ts [linux-x64 | linux-arm64 | darwin-arm64 | win32-x64]   (default: this machine)
 // Linux: the Matrix server and the bridges are copied out of the same pinned images as the server's
 // Dockerfile (needs Docker), so the app and the server run the same builds.
 // macOS (Apple Silicon): the bridges' own release builds, checked against their sha256sums; the
 // Matrix server has no macOS build, so CI compiles it and passes its path as AINBOX_TUWUNEL_MACOS.
+// Windows: nobody publishes Windows builds of these three, so they are compiled from the same tags
+// (see the README) and AINBOX_WINDOWS_BINS names the folder holding tuwunel.exe, mautrix-whatsapp.exe and
+// mautrix-linkedin.exe.
 // Node comes from nodejs.org, checked against SHASUMS256.txt. Downloads are kept in .cache/.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -20,10 +23,12 @@ const repo = dirname(here);
 const out = join(here, "src-tauri", "runtime");
 const cache = join(here, ".cache");
 const target = process.argv[2] ?? `${platform()}-${arch() === "x64" ? "x64" : arch()}`;
-if (!["linux-x64", "linux-arm64", "darwin-arm64"].includes(target)) throw new Error(`Unsupported target ${target} (linux-x64, linux-arm64, darwin-arm64)`);
-const [os, cpu] = target.split("-") as ["linux" | "darwin", "x64" | "arm64"];
+if (!["linux-x64", "linux-arm64", "darwin-arm64", "win32-x64"].includes(target)) throw new Error(`Unsupported target ${target} (linux-x64, linux-arm64, darwin-arm64, win32-x64)`);
+const [os, cpu] = target.split("-") as ["linux" | "darwin" | "win32", "x64" | "arm64"];
 
 const run = (cmd: string, args: string[], cwd = repo) => execFileSync(cmd, args, { cwd, stdio: ["ignore", "pipe", "inherit"] }).toString();
+// Windows' own bsdtar reads zips; Git's GNU tar, often first on PATH, does not.
+const tar = platform() === "win32" ? join(process.env.SystemRoot ?? "C:\\Windows", "System32", "tar.exe") : "tar";
 const sha256 = (file: string) => createHash("sha256").update(readFileSync(file)).digest("hex");
 
 async function download(url: string, file: string) {
@@ -50,11 +55,13 @@ async function checked(url: string, name: string, sums: string) {
 }
 
 async function node() {
-  const name = `node-${NODE_VERSION}-${os}-${cpu}.tar.xz`;
+  const dir = `node-${NODE_VERSION}-${os === "win32" ? "win" : os}-${cpu}`;
+  const name = os === "win32" ? `${dir}.zip` : `${dir}.tar.xz`;
   const sums = await (await fetch(`https://nodejs.org/dist/${NODE_VERSION}/SHASUMS256.txt`)).text();
   const file = await checked(`https://nodejs.org/dist/${NODE_VERSION}/${name}`, name, sums);
   mkdirSync(join(out, "bin"), { recursive: true });
-  run("tar", ["-xJf", file, "-C", join(out, "bin"), "--strip-components=2", `node-${NODE_VERSION}-${os}-${cpu}/bin/node`]);
+  if (os === "win32") run(tar, ["-xf", file, "-C", join(out, "bin"), "--strip-components=1", `${dir}/node.exe`]);
+  else run(tar, ["-xJf", file, "-C", join(out, "bin"), "--strip-components=2", `${dir}/bin/node`]);
 }
 
 /** The pinned images of the server's Dockerfile: the same builds on the server and in the app. */
@@ -85,6 +92,14 @@ async function servers() {
     fromImage(img.linkedin, "/usr/bin/mautrix-linkedin", join(bin, "mautrix-linkedin"));
     return;
   }
+  if (os === "win32") {
+    const from = process.env.AINBOX_WINDOWS_BINS;
+    const names = ["tuwunel", "mautrix-whatsapp", "mautrix-linkedin"].map((n) => `${n}.exe`);
+    const missing = names.filter((n) => !from || !existsSync(join(from, n)));
+    if (missing.length) throw new Error(`No Windows builds of ${missing.join(", ")}: compile them (desktop/README.md) and set AINBOX_WINDOWS_BINS to their folder`);
+    for (const n of names) copyFileSync(join(from!, n), join(bin, n));
+    return;
+  }
   for (const b of ["whatsapp", "linkedin"]) {
     const base = `https://github.com/mautrix/${b}/releases/download/${BRIDGE_TAG}`;
     const sums = await (await fetch(`${base}/sha256sums.txt`)).text();
@@ -102,12 +117,14 @@ async function servers() {
 function inbox() {
   const app = join(out, "app");
   mkdirSync(app, { recursive: true });
-  const esbuild = join(repo, "backend", "node_modules", ".bin", "esbuild");
+  // esbuild's own launcher, through Node: .bin/esbuild is a shell script, which Windows can't start.
+  const esbuild = (args: string[]) => run(process.execPath, [join(repo, "backend", "node_modules", "esbuild", "bin", "esbuild"), ...args]);
   // Some dependencies still call require(): give the ESM bundle one.
   const banner = "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);";
-  run(esbuild, ["backend/src/server.ts", "--bundle", "--platform=node", "--format=esm", "--target=node24", `--outfile=${join(app, "server.js")}`, "--log-level=warning", `--banner:js=${banner}`, "--tsconfig=backend/tsconfig.json"]);
-  run(esbuild, ["boot/src/main.ts", "--bundle", "--platform=node", "--format=esm", "--target=node24", `--outfile=${join(app, "boot.mjs")}`, "--log-level=warning", `--banner:js=${banner}`]);
-  run("npx", ["-y", "pnpm@10.24.0", "--filter", "@ainbox/web", "build"]);
+  esbuild(["backend/src/server.ts", "--bundle", "--platform=node", "--format=esm", "--target=node24", `--outfile=${join(app, "server.js")}`, "--log-level=warning", `--banner:js=${banner}`, "--tsconfig=backend/tsconfig.json"]);
+  esbuild(["boot/src/main.ts", "--bundle", "--platform=node", "--format=esm", "--target=node24", `--outfile=${join(app, "boot.mjs")}`, "--log-level=warning", `--banner:js=${banner}`]);
+  // npx is npx.cmd on Windows, which only a shell can start.
+  execFileSync("npx", ["-y", "pnpm@10.24.0", "--filter", "@ainbox/web", "build"], { cwd: repo, stdio: ["ignore", "pipe", "inherit"], shell: platform() === "win32" });
   cpSync(join(repo, "web", "dist"), join(app, "web"), { recursive: true });
 }
 
