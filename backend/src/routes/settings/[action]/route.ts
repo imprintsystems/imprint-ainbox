@@ -1,6 +1,6 @@
 import { forgetVectors } from "@/db/labels-db";
 import { log, db } from "@/db/store";
-import { complete } from "@/integrations/claude";
+import { assistantProblem, complete } from "@/integrations/claude";
 import { resortOpen } from "@/integrations/pipeline";
 import { askFor, typesafeMode } from "@/engine/judgments";
 import { assistantStatus } from "@/integrations/assistants";
@@ -72,7 +72,8 @@ async function tryChoice(task: Task): Promise<{ ok: boolean; detail: string }> {
     if (task === "drafts") {
       if (p.drafts.kind === "off") return { ok: false, detail: "Drafts are off" };
       const text = await complete("You answer in at most three words.", "Say hello.", 30);
-      return text ? { ok: true, detail: `Answered in ${took()}: “${text.slice(0, 60)}”` } : { ok: false, detail: "No answer: check the address, key, model or login" };
+      const cli = p.drafts.kind === "claude-cli" || p.drafts.kind === "codex-cli";
+      return text ? { ok: true, detail: `Answered in ${took()}: “${text.slice(0, 60)}”` } : { ok: false, detail: cli && assistantProblem() ? `No answer: ${assistantProblem()}` : "No answer: check the address, key, model or login" };
     }
     if (task === "sorting") {
       const ask = askFor(typesafeMode(p.sorting));

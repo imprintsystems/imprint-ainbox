@@ -5,3 +5,4 @@ import { type DraftsChoice } from "@/settings/providers";
  */
 export declare function drafter(c?: DraftsChoice): "subscription" | "codex" | "api" | "local" | "mock" | "off";
 export declare function complete(system: string, user: string, maxTokens: number, c?: DraftsChoice): Promise<string | null>;
+export declare const assistantProblem: () => string | null;

@@ -1,4 +1,4 @@
-import { complete } from "@/integrations/claude";
+import { assistantProblem, complete } from "@/integrations/claude";
 import { llmChat } from "@/integrations/llm";
 import { sortingChoice, type SortingChoice } from "@/settings/providers";
 import { notWatched } from "./watch";
@@ -225,7 +225,7 @@ export const cliAsk: Ask = async (body) => {
   const c = sortingChoice();
   if (c.kind !== "claude-cli" && c.kind !== "codex-cli") throw new Error("Sorting is not set to Claude or Codex");
   const text = await complete(p.system, p.user, 300, c);
-  if (!text) throw new Error(c.kind === "claude-cli" ? "Claude Code did not answer: is it installed and signed in?" : "Codex did not answer: is it installed and signed in?");
+  if (!text) throw new Error(`${c.kind === "claude-cli" ? "Claude Code" : "Codex"} did not answer: ${assistantProblem() ?? "is it installed and signed in?"}`);
   return readLocal(body, text);
 };
 

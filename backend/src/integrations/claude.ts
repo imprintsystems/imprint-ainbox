@@ -3,7 +3,7 @@ import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftsChoice, type DraftsChoice } from "@/settings/providers";
-import { findAssistant } from "./assistants";
+import { findAssistant, forgetAssistants, why } from "./assistants";
 import { llmChat } from "./llm";
 
 /**
@@ -55,22 +55,34 @@ function mockComplete(system: string, user: string): string | null {
   return JSON.stringify({ message: topic ? `Thanks for this. On “${topic}”: [gap]` : "Thanks for this. [gap]" });
 }
 
+/** Why the last call to Claude Code or Codex gave no answer, in the program's words (null: it answered). */
+let lastProblem: string | null = null;
+export const assistantProblem = () => lastProblem;
+function failed(problem: string): null {
+  lastProblem = problem;
+  forgetAssistants();
+  return null;
+}
+
 /** Claude Code with the owner's own login on this machine (their subscription). Nothing is kept: no tools, no session. */
-function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
-  const bin = findAssistant("claude", c.bin);
-  if (!bin) return Promise.resolve(null);
-  const args = ["-p", "--model", c.model || "sonnet", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--output-format", "json"];
-  const env = { ...process.env };
+async function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
+  const l = await findAssistant("claude", c.bin);
+  if (!l) return failed(c.bin ? `${c.bin} doesn't start` : "no Claude Code that starts was found");
+  const args = [...l.args, "-p", "--model", c.model || "sonnet", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--output-format", "json"];
+  const env = { ...l.env };
   delete env.ANTHROPIC_API_KEY;
   return new Promise((resolve) => {
-    const child = execFile(bin, args, { cwd: tmpdir(), env, timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout) => {
-      if (err) return resolve(null);
+    const child = execFile(l.command, args, { cwd: tmpdir(), env, timeout: 60_000, maxBuffer: 1 << 20 }, (err, stdout, stderr) => {
+      let out: { result?: string; is_error?: boolean } | null = null;
       try {
-        const out = JSON.parse(stdout) as { result?: string; is_error?: boolean };
-        resolve(out.is_error ? null : (out.result?.trim() ?? null));
+        out = JSON.parse(stdout) as { result?: string; is_error?: boolean };
       } catch {
-        resolve(null);
+        out = null;
       }
+      if (out?.is_error) return resolve(failed(why(out.result ?? "") || "it answered with an error"));
+      if (err || !out) return resolve(failed(why(String(stderr ?? "")) || why(String(stdout ?? "")) || (err?.killed ? "no answer within 60 seconds" : (err?.message ?? "no answer"))));
+      lastProblem = null;
+      resolve(out.result?.trim() ?? null);
     });
     // A program that exits before reading its input (wrong path, not logged in) must not crash the inbox.
     child.stdin?.on("error", () => undefined);
@@ -83,16 +95,16 @@ function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: s
  * the instructions go first in the prompt; it runs read-only in an empty folder and its last message
  * is the answer.
  */
-function viaCodexCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
-  const bin = findAssistant("codex", c.bin);
-  if (!bin) return Promise.resolve(null);
+async function viaCodexCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
+  const l = await findAssistant("codex", c.bin);
+  if (!l) return failed(c.bin ? `${c.bin} doesn't start` : "no Codex that starts was found");
   const dir = mkdtempSync(join(tmpdir(), "ainbox-codex-"));
   const out = join(dir, "answer.txt");
-  const args = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--output-last-message", out, ...(c.model ? ["--model", c.model] : []), "-"];
-  const env = { ...process.env };
+  const args = [...l.args, "exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--output-last-message", out, ...(c.model ? ["--model", c.model] : []), "-"];
+  const env = { ...l.env };
   delete env.OPENAI_API_KEY;
   return new Promise((resolve) => {
-    const child = execFile(bin, args, { cwd: dir, env, timeout: 120_000, maxBuffer: 4 << 20 }, (err) => {
+    const child = execFile(l.command, args, { cwd: dir, env, timeout: 120_000, maxBuffer: 4 << 20 }, (err, _stdout, stderr) => {
       let answer: string | null = null;
       try {
         if (!err) answer = readFileSync(out, "utf8").trim() || null;
@@ -100,6 +112,8 @@ function viaCodexCli(system: string, user: string, c: { model?: string; bin?: st
         answer = null;
       }
       rmSync(dir, { recursive: true, force: true });
+      if (!answer) return resolve(failed(why(String(stderr ?? "")) || (err?.killed ? "no answer within 2 minutes" : (err?.message ?? "no answer"))));
+      lastProblem = null;
       resolve(answer);
     });
     child.stdin?.on("error", () => undefined);

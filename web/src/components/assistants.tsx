@@ -8,7 +8,10 @@ export type Assistant = "claude" | "codex";
 export interface AssistantStatus {
   found: boolean;
   signedIn: boolean | null;
+  path?: string;
   version?: string;
+  /** Found, but it doesn't start (in the program's words). */
+  problem?: string;
 }
 
 export const ASSISTANTS: Record<Assistant, { name: string; plan: string; kind: string; signIn: string; install: string }> = {
@@ -39,12 +42,13 @@ export function useAssistants() {
   return { status, refresh };
 }
 
-export const usable = (s: AssistantStatus | undefined) => !!s?.found && s.signedIn !== false;
+export const usable = (s: AssistantStatus | undefined) => !!s?.found && !s.problem && s.signedIn !== false;
 
 export function statusLine(a: Assistant, s: AssistantStatus | undefined): string {
   if (!s) return `Looking ${where()}…`;
   const v = s.version ? ` ${s.version}` : "";
   if (!s.found) return `Not found ${where()}. ${ASSISTANTS[a].install}.`;
+  if (s.problem) return `Found ${s.path ?? where()}, but it doesn't start: ${s.problem}. ${ASSISTANTS[a].install}.`;
   if (s.signedIn === false) return `Installed, not signed in. In Terminal, run “${ASSISTANTS[a].signIn}”, sign in, then check again.`;
   return s.signedIn ? `Found ${where()}, signed in (${a === "claude" ? "Claude Code" : "Codex"}${v}).` : `Found ${where()}${v ? ` (${v.trim()})` : ""}.`;
 }
