@@ -1,18 +1,20 @@
-// The real desktop app under a virtual display (xvfb-run), Linux:
+// The real desktop app, on Linux under a virtual display (xvfb-run), on macOS as it is:
 //   run it here: the first launch starts everything in the background, the window opens the inbox
 //   (with its launch token, no login), nothing else gets in, a crashed background is started again,
 //   the app going away stops everything, and the next launch goes straight to the inbox.
 //   my server: the window shows the server (the Docker image, AINBOX_IMAGE, default imprint-ainbox:e2e).
-// Needs: `pnpm runtime`, `cargo build` in src-tauri, xvfb-run, Docker for the server part.
+// Needs: `pnpm runtime`, `cargo build` in src-tauri, xvfb-run (Linux), Docker for the server part.
+// AINBOX_DESKTOP_BIN tests a built app instead (on macOS AInbox.app/Contents/MacOS/ainbox, with its own runtime).
 import { execFileSync, spawn, type ChildProcess } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { request } from "node:http";
-import { tmpdir } from "node:os";
+import { platform, tmpdir } from "node:os";
 import { join } from "node:path";
 
 const here = join(import.meta.dirname, "..");
-const bin = join(here, "src-tauri", "target", process.env.AINBOX_DESKTOP_PROFILE ?? "debug", "ainbox");
-const runtime = join(here, "src-tauri", "runtime");
+const bin = process.env.AINBOX_DESKTOP_BIN ?? join(here, "src-tauri", "target", process.env.AINBOX_DESKTOP_PROFILE ?? "debug", "ainbox");
+// A built app carries its runtime; the development binary uses scripts/runtime.ts's.
+const runtime = process.env.AINBOX_DESKTOP_BIN ? undefined : join(here, "src-tauri", "runtime");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
 function check(what: string, ok: boolean, detail = "") {
@@ -39,13 +41,14 @@ const alive = (pid: number) => {
 };
 
 function launch(dirs: { config: string; data: string }, env: Record<string, string> = {}): ChildProcess {
-  return spawn("xvfb-run", ["-a", bin], {
-    env: { ...process.env, AINBOX_DESKTOP_CONFIG_DIR: dirs.config, AINBOX_DESKTOP_DATA_DIR: dirs.data, AINBOX_DESKTOP_RUNTIME: runtime, AINBOX_DESKTOP_NO_AUTOSTART: "1", ...env },
+  const [cmd, args] = platform() === "linux" ? ["xvfb-run", ["-a", bin]] : [bin, []];
+  return spawn(cmd, args, {
+    env: { ...process.env, AINBOX_DESKTOP_CONFIG_DIR: dirs.config, AINBOX_DESKTOP_DATA_DIR: dirs.data, ...(runtime ? { AINBOX_DESKTOP_RUNTIME: runtime } : {}), AINBOX_DESKTOP_NO_AUTOSTART: "1", ...env },
     stdio: "ignore",
     detached: true,
   });
 }
-/** The app and xvfb-run: SIGTERM to the whole group, as when the session ends. */
+/** The app (and xvfb-run): SIGTERM to the whole group, as when the session ends. */
 const stopApp = (p: ChildProcess) => {
   try {
     process.kill(-p.pid!, "SIGTERM");
@@ -152,7 +155,7 @@ async function myServer() {
 }
 
 if (!existsSync(bin)) throw new Error(`No app at ${bin}: cargo build in src-tauri first`);
-if (!existsSync(join(runtime, "app", "boot.mjs"))) throw new Error("No runtime: pnpm runtime first");
+if (runtime && !existsSync(join(runtime, "app", "boot.mjs"))) throw new Error("No runtime: pnpm runtime first");
 await runItHere();
 await myServer();
 console.log(failures ? `\n${failures} failed` : "\nall passed");
