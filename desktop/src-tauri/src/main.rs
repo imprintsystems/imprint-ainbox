@@ -110,9 +110,11 @@ fn start_local(s: &Shared) {
     }
 }
 
+/// Holds the lock until everything has stopped: the watcher would otherwise see no inbox and start a new
+/// one on the same data while the old one is still shutting down (the Matrix server's database lock).
 fn stop_local(s: &Shared) {
-    let l = s.local.lock().unwrap().take();
-    if let Some(l) = l {
+    let mut guard = s.local.lock().unwrap();
+    if let Some(l) = guard.take() {
         l.stop();
     }
 }
@@ -244,13 +246,14 @@ async fn use_server(app: AppHandle, s: State<'_, Shared>, url: String) -> Result
     let probe = url.clone();
     tauri::async_runtime::spawn_blocking(move || check_server(&probe)).await.map_err(|e| e.to_string())??;
     let shared = s.inner().clone();
-    stop_local(&shared);
+    // The choice first, so the watcher doesn't start the local inbox again while it stops.
     {
         let mut cfg = shared.cfg.lock().unwrap();
         cfg.mode = Some(Mode::Server);
         cfg.server_url = Some(url.clone());
         cfg.save(&shared.cfg_path)?;
     }
+    stop_local(&shared);
     set_status(&shared, format!("Connected to {}", host_of(&url)));
     allow_inbox(&app, &url);
     offer_autostart(&app, &shared);
