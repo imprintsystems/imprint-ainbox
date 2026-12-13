@@ -7,7 +7,8 @@ import { setImportance } from "@/engine/importance";
 import { setLabel } from "@/engine/labels";
 import { ACTIVE_STATES } from "@/engine/types";
 import { respond } from "../../../http";
-import { archiveInApp, readInApp, toApp, unreadInApp } from "@/matrix/client";
+import { archiveInApp, reactInApp, readInApp, toApp, unreadInApp } from "@/matrix/client";
+import { isReactionKey } from "@/matrix/reactions";
 import { notWatched, NotWatched, setWatched } from "@/engine/watch";
 
 export async function POST(req: Request, ctx: { params: Promise<{ id: string; action: string }> }) {
@@ -29,6 +30,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ id: string; ac
           const lens = await learnFromSentDraft(store, person, body.draft, text, channel);
           if (lens) return { learned: `Learned: ${lens.title}. ${lens.instruction}` };
         }
+        return;
+      }
+      // The owner's reaction on a WhatsApp or LinkedIn message ({ signal: externalId, key: emoji | null }).
+      case "react": {
+        const sig = store.signals.find((s) => s.personId === person.id && s.externalId === body.signal);
+        if (!sig) throw new Error("Message not found");
+        if (body.key !== null && !isReactionKey(body.key)) throw new Error("A reaction is one emoji");
+        await reactInApp(store, person, sig, body.key);
         return;
       }
       // Read, unread and archive are passed on to WhatsApp/LinkedIn (matrix/client.ts; LinkedIn can't archive).

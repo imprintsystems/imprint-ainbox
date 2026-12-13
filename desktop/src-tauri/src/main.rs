@@ -23,6 +23,7 @@ use std::time::Duration;
 use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::NewWindowResponse;
+use tauri::ipc::CapabilityBuilder;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
 use tauri_plugin_autostart::{MacosLauncher, ManagerExt};
 use tauri_plugin_opener::OpenerExt;
@@ -40,7 +41,9 @@ struct Inner {
     open_when_up: AtomicBool,
     restarts: AtomicU32,
     status_item: Mutex<Option<MenuItem<Wry>>>,
-    test_item: Mutex<Option<CheckMenuItem<Wry>>>,
+    /// The tray's and the menu bar's checkmarks, kept the same.
+    test_items: Mutex<Vec<CheckMenuItem<Wry>>>,
+    login_items: Mutex<Vec<CheckMenuItem<Wry>>>,
     update: Mutex<update::Pending>,
     update_item: Mutex<Option<MenuItem<Wry>>>,
 }
@@ -124,12 +127,114 @@ fn offer_autostart(app: &AppHandle, s: &Shared) {
     let _ = cfg.save(&s.cfg_path);
 }
 
+// ---- the app's settings: the tray, the menu bar, and the inbox's Memory → Account (web/src/lib/desktop.ts)
+
+/// The setup page again, to switch between this computer and a server.
+fn change_setup(app: &AppHandle) {
+    navigate(app, SETUP_PAGE);
+    show(app);
+}
+
+/// The local inbox reads test mode at start: it starts again (a few seconds) with a new launch token, so
+/// the window waits on "Starting…" and reopens the inbox.
+fn set_test_mode(app: &AppHandle, s: &Shared, on: bool) {
+    {
+        let mut cfg = s.cfg.lock().unwrap();
+        if cfg.test_mode == on {
+            return;
+        }
+        cfg.test_mode = on;
+        let _ = cfg.save(&s.cfg_path);
+    }
+    for t in s.test_items.lock().unwrap().iter() {
+        let _ = t.set_checked(on);
+    }
+    if s.cfg.lock().unwrap().mode == Some(Mode::Local) {
+        s.open_when_up.store(true, Ordering::SeqCst);
+        navigate(app, &format!("{SETUP_PAGE}#starting"));
+        let s2 = s.clone();
+        std::thread::spawn(move || {
+            stop_local(&s2);
+            start_local(&s2);
+        });
+    }
+}
+
+fn set_start_at_login(app: &AppHandle, s: &Shared, on: bool) -> Result<(), String> {
+    let a = app.autolaunch();
+    if on { a.enable() } else { a.disable() }.map_err(|e| e.to_string())?;
+    for l in s.login_items.lock().unwrap().iter() {
+        let _ = l.set_checked(on);
+    }
+    Ok(())
+}
+
+/// What the inbox page may call (its permissions, build.rs): the settings, never the setup itself.
+const INBOX_PERMISSIONS: [&str; 5] = ["allow-app-settings", "allow-app-change-setup", "allow-app-set-test-mode", "allow-app-set-start-at-login", "allow-app-check-updates"];
+
+/// The inbox's pages may use INBOX_PERMISSIONS: the inbox on this computer, or the owner's server (the
+/// address they chose). Any other page the window shows gets nothing.
+fn allow_inbox(app: &AppHandle, origin: &str) {
+    let mut c = CapabilityBuilder::new(format!("inbox-{}", origin.replace(|c: char| !c.is_ascii_alphanumeric(), "-"))).remote(inbox_pattern(origin)).local(false).window("main");
+    for p in INBOX_PERMISSIONS {
+        c = c.permission(p);
+    }
+    if let Err(e) = app.add_capability(c) {
+        eprintln!("[app] settings for {origin}: {e}");
+    }
+}
+
+/// Every page under that address (the inbox's own pages), on that host only.
+fn inbox_pattern(origin: &str) -> String {
+    format!("{}/*", origin.trim_end_matches('/'))
+}
+
+#[tauri::command]
+fn app_settings(app: AppHandle, s: State<'_, Shared>) -> serde_json::Value {
+    let cfg = s.cfg.lock().unwrap().clone();
+    let update = s.update_item.lock().unwrap().as_ref().and_then(|i| i.text().ok());
+    serde_json::json!({
+        "mode": cfg.mode,
+        "serverUrl": cfg.server_url,
+        "testMode": cfg.test_mode,
+        "startAtLogin": app.autolaunch().is_enabled().unwrap_or(false),
+        "version": app.package_info().version.to_string(),
+        "update": update,
+    })
+}
+
+#[tauri::command]
+fn app_change_setup(app: AppHandle) {
+    change_setup(&app);
+}
+
+#[tauri::command]
+fn app_set_test_mode(app: AppHandle, s: State<'_, Shared>, on: bool) {
+    set_test_mode(&app, s.inner(), on);
+}
+
+#[tauri::command]
+fn app_set_start_at_login(app: AppHandle, s: State<'_, Shared>, on: bool) -> Result<(), String> {
+    set_start_at_login(&app, s.inner(), on)
+}
+
+#[tauri::command]
+fn app_check_updates(app: AppHandle, s: State<'_, Shared>) {
+    update::on_click(&app, s.inner());
+}
+
 // ---- the setup page's commands
 
 #[tauri::command]
 fn setup_state(s: State<'_, Shared>) -> serde_json::Value {
     let cfg = s.cfg.lock().unwrap().clone();
     serde_json::json!({ "mode": cfg.mode, "serverUrl": cfg.server_url, "status": *s.status.lock().unwrap(), "testMode": cfg.test_mode })
+}
+
+/// Changed nothing: back to the inbox as it was set up.
+#[tauri::command]
+fn back_to_inbox(app: AppHandle, s: State<'_, Shared>) {
+    open_inbox(&app, s.inner());
 }
 
 /// Check the address answers like an Ainbox inbox, save it, open it.
@@ -147,6 +252,7 @@ async fn use_server(app: AppHandle, s: State<'_, Shared>, url: String) -> Result
         cfg.save(&shared.cfg_path)?;
     }
     set_status(&shared, format!("Connected to {}", host_of(&url)));
+    allow_inbox(&app, &url);
     offer_autostart(&app, &shared);
     open_inbox(&app, &shared);
     Ok(())
@@ -320,7 +426,6 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let menu = Menu::with_items(app, &[&status, &sep()?, &open, &setup, &sep()?, &test, &login, &updates, &sep()?, &quit])?;
     *s.status_item.lock().unwrap() = Some(status);
     *s.update_item.lock().unwrap() = Some(updates);
-    *s.test_item.lock().unwrap() = Some(test.clone());
     // Both menus' checkmarks follow every change.
     #[cfg(target_os = "macos")]
     let (tests, logins) = {
@@ -329,6 +434,8 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     };
     #[cfg(not(target_os = "macos"))]
     let (tests, logins) = (vec![test], vec![login]);
+    *s.test_items.lock().unwrap() = tests;
+    *s.login_items.lock().unwrap() = logins;
     let s2 = s.clone();
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("an app icon"))
@@ -336,39 +443,14 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
         .menu(&menu)
         .on_menu_event(move |app, e| match e.id().as_ref() {
             "open" => show(app),
-            "setup" => {
-                navigate(app, SETUP_PAGE);
-                show(app);
-            }
+            "setup" => change_setup(app),
             "test" => {
-                let on = {
-                    let mut cfg = s2.cfg.lock().unwrap();
-                    cfg.test_mode = !cfg.test_mode;
-                    let _ = cfg.save(&s2.cfg_path);
-                    cfg.test_mode
-                };
-                for t in &tests {
-                    let _ = t.set_checked(on);
-                }
-                // The local inbox reads it at start: start it again (a few seconds).
-                // The new start has a new launch token: the window waits on "Starting…" and reopens the inbox.
-                if s2.cfg.lock().unwrap().mode == Some(Mode::Local) {
-                    s2.open_when_up.store(true, Ordering::SeqCst);
-                    navigate(app, &format!("{SETUP_PAGE}#starting"));
-                    let s3 = s2.clone();
-                    std::thread::spawn(move || {
-                        stop_local(&s3);
-                        start_local(&s3);
-                    });
-                }
+                let on = !s2.cfg.lock().unwrap().test_mode;
+                set_test_mode(app, &s2, on);
             }
             "login" => {
-                let a = app.autolaunch();
-                let on = a.is_enabled().unwrap_or(false);
-                let _ = if on { a.disable() } else { a.enable() };
-                for l in &logins {
-                    let _ = l.set_checked(!on);
-                }
+                let on = !app.autolaunch().is_enabled().unwrap_or(false);
+                let _ = set_start_at_login(app, &s2, on);
             }
             "update" => update::on_click(app, &s2),
             "quit" => {
@@ -390,6 +472,8 @@ fn main_window(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow> {
         .inner_size(1200.0, 820.0)
         .min_inner_size(380.0, 520.0)
         .visible(visible)
+        // A server's sign-in page gets a "Change setup…" button, whatever the server's version.
+        .initialization_script(include_str!("inject/change-setup.js"))
         // Links that open a new tab (Gmail's app password page...) go to the owner's browser.
         .on_new_window(move |url, _features| {
             let _ = opener.opener().open_url(url.as_str(), None::<&str>);
@@ -414,7 +498,17 @@ fn main() {
         .plugin(tauri_plugin_autostart::init(MacosLauncher::LaunchAgent, Some(vec!["--hidden"])))
         .plugin(tauri_plugin_opener::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
-        .invoke_handler(tauri::generate_handler![setup_state, use_server, run_here])
+        .invoke_handler(tauri::generate_handler![
+            setup_state,
+            use_server,
+            run_here,
+            back_to_inbox,
+            app_settings,
+            app_change_setup,
+            app_set_test_mode,
+            app_set_start_at_login,
+            app_check_updates
+        ])
         .setup(move |app| {
             let h = app.handle().clone();
             let dir = |env: &str, default: PathBuf| std::env::var(env).map(PathBuf::from).unwrap_or(default);
@@ -446,11 +540,17 @@ fn main() {
                 open_when_up: AtomicBool::new(false),
                 restarts: AtomicU32::new(0),
                 status_item: Mutex::new(None),
-                test_item: Mutex::new(None),
+                test_items: Mutex::new(Vec::new()),
+                login_items: Mutex::new(Vec::new()),
                 update: Mutex::new(update::Pending::None),
                 update_item: Mutex::new(None),
             });
             app.manage(s.clone());
+            // The local inbox's port changes at every start.
+            allow_inbox(&h, "http://127.0.0.1:*");
+            if let Some(url) = cfg.server_url.as_deref().filter(|_| cfg.mode == Some(Mode::Server)) {
+                allow_inbox(&h, url);
+            }
             // Launched at login: only the tray; otherwise the window (the setup page the first time).
             main_window(&h, !(hidden && cfg.mode.is_some()))?;
             tray(&h, &s)?;
@@ -475,4 +575,29 @@ fn main() {
         RunEvent::Reopen { .. } => show(app),
         _ => {}
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::inbox_pattern;
+    use tauri::utils::acl::RemoteUrlPattern;
+
+    fn allowed(origin: &str, url: &str) -> bool {
+        inbox_pattern(origin).parse::<RemoteUrlPattern>().unwrap().test(&url.parse().unwrap())
+    }
+
+    #[test]
+    fn the_settings_are_for_the_inbox_pages_only() {
+        // The local inbox, whatever its port.
+        assert!(allowed("http://127.0.0.1:*", "http://127.0.0.1:50100/"));
+        assert!(allowed("http://127.0.0.1:*", "http://127.0.0.1:50100/auth/app?token=x"));
+        assert!(!allowed("http://127.0.0.1:*", "http://localhost:50100/"));
+        assert!(!allowed("http://127.0.0.1:*", "https://example.org/"));
+        // The owner's server, and nothing that only looks like it.
+        assert!(allowed("https://inbox.example.org", "https://inbox.example.org/"));
+        assert!(allowed("https://inbox.example.org/", "https://inbox.example.org/memory"));
+        assert!(!allowed("https://inbox.example.org", "https://inbox.example.org.evil.com/"));
+        assert!(!allowed("https://inbox.example.org", "http://inbox.example.org/"));
+        assert!(!allowed("https://inbox.example.org", "https://evil.com/?https://inbox.example.org/"));
+    }
 }

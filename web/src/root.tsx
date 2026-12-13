@@ -4,6 +4,7 @@ import { useCallback, useEffect, useState } from "react";
 import { App } from "./components/app";
 import { ChangeLogin, Field, Frame } from "./components/login-forms";
 import { getMe, send, SIGNED_OUT, type Me } from "./lib/api";
+import { desktop, desktopSettings } from "./lib/desktop";
 
 export function Root() {
   const [me, setMe] = useState<Me | null | undefined>(undefined);
@@ -59,6 +60,22 @@ function SignIn({ error, onDone }: { error: string | null; onDone: (me: Me) => v
       </form>
       {(problem ?? error) && <p className="mt-4 text-[13px] text-warn" data-signin-error>{problem ?? error}</p>}
       <p className="mt-8 text-[12px] text-faint">First time? Sign in with admin and admin, then pick your own.</p>
+      <ChangeSetup />
     </Frame>
+  );
+}
+
+/** In the desktop app, signed out of a server: the way back to the setup (this computer, or another server). */
+function ChangeSetup() {
+  const [app, setApp] = useState(false);
+  useEffect(() => void desktopSettings().then((s) => setApp(!!s)), []);
+  if (!app) return null;
+  return (
+    <p className="mt-3 text-[12px] text-faint" data-change-setup>
+      Not this inbox?{" "}
+      <button onClick={() => void desktop.changeSetup()} className="text-muted underline underline-offset-2 hover:text-ink">
+        Change setup…
+      </button>
+    </p>
   );
 }

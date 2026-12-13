@@ -8,6 +8,8 @@ export interface MatrixEvent {
     state_key?: string;
     content: Record<string, unknown>;
     unsigned?: Record<string, unknown>;
+    /** m.room.redaction in room versions before 11 (11 has it in content). */
+    redacts?: string;
 }
 export interface RoomCache {
     channel?: BridgeName;
@@ -97,3 +99,10 @@ export declare function signalsFromRoom(roomId: string, room: RoomCache, timelin
 export declare function readMessage(ev: MatrixEvent): Pick<RawSignal, "text" | "media" | "mediaText" | "replyTo"> | null;
 /** Replies carry the quoted message as "> <@user> text" lines first. */
 export declare function stripReplyFallback(body: string): string;
+/** A reaction: the message it is on (Matrix event id) and its emoji; null for anything else. */
+export declare function readReaction(ev: MatrixEvent): {
+    target: string;
+    key: string;
+} | null;
+/** The event a redaction removes (a reaction taken back, a message deleted); null for anything else. */
+export declare function redactedBy(ev: MatrixEvent): string | null;

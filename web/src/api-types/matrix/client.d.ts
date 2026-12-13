@@ -1,4 +1,4 @@
-import { type Person, type Store } from "@/engine/types";
+import { type Person, type Signal, type Store } from "@/engine/types";
 import { type BridgeName } from "@/config";
 import { type MatrixEvent, type RoomCache } from "./rooms";
 interface SyncState {
@@ -7,6 +7,8 @@ interface SyncState {
     /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
     filterKey?: string;
     rooms: Record<string, RoomCache>;
+    /** Archive tags seen before their room had anyone (a first import) were dropped: read again, once. */
+    archiveRepaired?: boolean;
 }
 interface SyncResponse {
     next_batch: string;
@@ -89,8 +91,20 @@ export declare function readInApp(store: Store, person: Person): Promise<void>;
 export declare function unreadInApp(store: Store, person: Person): Promise<void>;
 /** Archived (or not) here: the same in WhatsApp. LinkedIn's bridge can't archive, so it stays in Imprint there. */
 export declare function archiveInApp(store: Store, person: Person, archived: boolean): Promise<void>;
+/**
+ * React to a WhatsApp or LinkedIn message as the owner, or take the owner's reaction back (key null, or
+ * the same emoji again). One reaction per message: a new one replaces the owner's earlier one. Through the
+ * guard: sent only with DRY_RUN off, and only the owner's own reaction is ever taken back.
+ */
+export declare function reactInApp(store: Store, person: Person, sig: Signal, key: string | null): Promise<void>;
 /** Fire and forget from the routes: a failure is logged, the owner's action here already happened. */
 export declare function toApp(store: Store, what: string, work: Promise<unknown>): void;
+/**
+ * Once per room (inboxes from before archive sync) and once per start (mutes): the current archive tags
+ * and push rules, which an incremental /sync doesn't repeat. A chat archived here but not in WhatsApp is
+ * archived there now (Imprint's earlier archive wins once); LinkedIn's stay as they are. Exported for tests.
+ */
+export declare function readRemoteOnce(store: Store, state: SyncState): Promise<void>;
 /** Runs for the life of the process. */
 export declare function syncForever(signal: AbortSignal): Promise<void>;
 export {};

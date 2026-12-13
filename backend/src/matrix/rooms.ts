@@ -22,6 +22,8 @@ export interface MatrixEvent {
   state_key?: string;
   content: Record<string, unknown>;
   unsigned?: Record<string, unknown>;
+  /** m.room.redaction in room versions before 11 (11 has it in content). */
+  redacts?: string;
 }
 
 export interface RoomCache {
@@ -40,6 +42,8 @@ export interface RoomCache {
   remote?: { archived?: boolean; markedUnread?: boolean };
   /** Its archive state was read once (inboxes from before archive sync). */
   remoteRead?: boolean;
+  /** Its latest reactions were read once (inboxes from before reactions: matrix/reactions.ts). */
+  reactionsRead?: boolean;
 }
 
 export function decodeLocalpart(s: string): string {
@@ -276,4 +280,19 @@ export function stripReplyFallback(body: string): string {
   while (i < lines.length && lines[i].startsWith(">")) i++;
   if (i > 0 && lines[i] === "") i++;
   return lines.slice(i).join("\n");
+}
+
+/** A reaction: the message it is on (Matrix event id) and its emoji; null for anything else. */
+export function readReaction(ev: MatrixEvent): { target: string; key: string } | null {
+  if (ev.type !== "m.reaction" || ev.unsigned?.redacted_because) return null;
+  const rel = ev.content["m.relates_to"] as { rel_type?: string; event_id?: string; key?: string } | undefined;
+  if (rel?.rel_type !== "m.annotation" || !rel.event_id || !rel.key) return null;
+  return { target: rel.event_id, key: rel.key };
+}
+
+/** The event a redaction removes (a reaction taken back, a message deleted); null for anything else. */
+export function redactedBy(ev: MatrixEvent): string | null {
+  if (ev.type !== "m.room.redaction") return null;
+  const id = ev.redacts ?? ev.content.redacts;
+  return typeof id === "string" ? id : null;
 }

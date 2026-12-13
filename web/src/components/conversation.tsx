@@ -12,6 +12,7 @@ import { AccountChip, accountLabel } from "./gmail-accounts";
 import { threadDividers, useMail } from "./mail";
 import { Icon, SampleTag, Spinner } from "./ui";
 import { Linkify } from "./linkify";
+import { ReactionPicker, Reactions } from "./emoji";
 
 export type OwnChannel = "gmail" | "whatsapp" | "linkedin" | "slack";
 
@@ -121,8 +122,26 @@ function Quote({ q, person, mine }: { q: Signal; person: CardView["person"]; min
   );
 }
 
-export function Bubble({ s, person, earlier, footer, quoted, onReply }: { s: Signal; person: CardView["person"]; earlier?: boolean; footer?: React.ReactNode; quoted?: Signal; onReply?: () => void }) {
+export function Bubble({
+  s,
+  person,
+  earlier,
+  footer,
+  quoted,
+  onReply,
+  onReact,
+}: {
+  s: Signal;
+  person: CardView["person"];
+  earlier?: boolean;
+  footer?: React.ReactNode;
+  quoted?: Signal;
+  onReply?: () => void;
+  /** WhatsApp, LinkedIn: react with an emoji (the owner's own one again takes it back). */
+  onReact?: (emoji: string) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [picking, setPicking] = useState(false);
   if (s.channel === "granola" || s.channel === "gcal") {
     return (
       <div className="mx-auto my-3 w-full max-w-[520px] rounded-2xl bg-sunk px-4 py-3 text-[14px]">
@@ -151,13 +170,22 @@ export function Bubble({ s, person, earlier, footer, quoted, onReply }: { s: Sig
         {!s.mediaText && <span className={long && !open ? "line-clamp-6" : ""}><Linkify text={s.rawText} onDark={!mine} /></span>}
         {long && !s.mediaText && <button onClick={() => setOpen(!open)} className="mt-1 block text-[13px] opacity-70">{open ? "Less" : "More"}</button>}
       </div>
-      <div className="mt-0.5 flex items-center gap-1 px-1 text-[11px] text-faint">
+      {s.reactions && s.reactions.length > 0 && <Reactions reactions={s.reactions} onPick={onReact} mine={mine} />}
+      <div className="relative mt-0.5 flex items-center gap-1 px-1 text-[11px] text-faint">
         <AppIcon app={s.channel} size={11} />
         {mine ? "You" : (s.author ?? person.displayName).split(" ")[0]} · {clock(s.occurredAt)}
         {onReply && (
           <button onClick={onReply} className="ml-1 rounded px-1 opacity-0 hover:text-ink focus:opacity-100 group-hover/bubble:opacity-100 [@media(hover:none)]:opacity-100" title="Reply to this message" data-reply>
             Reply
           </button>
+        )}
+        {onReact && (
+          <button onClick={() => setPicking(!picking)} className={`rounded px-1 hover:text-ink focus:opacity-100 group-hover/bubble:opacity-100 [@media(hover:none)]:opacity-100 ${picking ? "text-ink opacity-100" : "opacity-0"}`} title="React" aria-label="React" data-react-button>
+            <Icon name="smile" size={13} />
+          </button>
+        )}
+        {picking && onReact && (
+          <ReactionPicker className={`absolute bottom-full mb-1 ${mine ? "right-0" : "left-0"}`} current={s.reactions?.find((r) => r.own)?.key} onPick={onReact} onClose={() => setPicking(false)} />
         )}
       </div>
       {footer}

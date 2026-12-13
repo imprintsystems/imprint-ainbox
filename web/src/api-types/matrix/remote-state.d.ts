@@ -11,8 +11,8 @@ export interface RemoteRoomState {
 /** Everything a person can be routed by. */
 export declare const routeKeys: (p: Person) => string[];
 export declare function personOfRoom(store: Store, roomId: string): Person | undefined;
-/** The person's WhatsApp or LinkedIn room, and which app it is. */
-export declare function roomOf(store: Store, person: Person): {
+/** The person's WhatsApp or LinkedIn room (on `only` that app, when given), and which app it is. */
+export declare function roomOf(store: Store, person: Person, only?: "whatsapp" | "linkedin"): {
     roomId: string;
     app: "whatsapp" | "linkedin";
 } | undefined;

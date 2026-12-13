@@ -13,6 +13,7 @@ import { Bubble, defaultChannel, ImprintMark, ownChannels, type OwnChannel } fro
 import { AppIcon, Avatar, channelName } from "./icons";
 import { LabelChip, LabelMenu, labelName } from "./labels";
 import { labelsOnFor, threadDividers, useMail } from "./mail";
+import { EmojiPicker } from "./emoji";
 import { dayLabel } from "./time";
 import { Icon, Spinner } from "./ui";
 
@@ -285,6 +286,20 @@ export function Thread({
       void send();
     }
   };
+  // An emoji where the cursor is in the reply box (the picker stays open for more).
+  const [emoji, setEmoji] = useState(false);
+  const insertEmoji = (e: string) => {
+    const box = document.getElementById(composerId) as HTMLTextAreaElement | null;
+    const at = box?.selectionStart ?? text.length;
+    const end = box?.selectionEnd ?? at;
+    setText(text.slice(0, at) + e + text.slice(end));
+    requestAnimationFrame(() => box?.setSelectionRange(at + e.length, at + e.length));
+  };
+  // The owner's reaction, passed on to WhatsApp/LinkedIn (the same emoji again takes it back).
+  const react = async (sig: Signal, key: string) => {
+    const res = await act(`/api/people/${person.id}/react`, { signal: sig.externalId, key });
+    if (res.error) setNote({ text: res.error });
+  };
   const startReply = (sig: Signal) => {
     setReplyTo(sig);
     setChannel("whatsapp");
@@ -405,6 +420,7 @@ export function Thread({
                   footer={mail.labelsUnder(sig, { mobile: !!onBack, quiet: true })}
                   quoted={sig.replyTo ? byId.get(sig.replyTo) : undefined}
                   onReply={canQuote && sig.channel === "whatsapp" && sig.externalId.startsWith("matrix-") ? () => startReply(sig) : undefined}
+                  onReact={(sig.channel === "whatsapp" || sig.channel === "linkedin") && sig.externalId.startsWith("matrix-") ? (key) => void react(sig, key) : undefined}
                 />
               </div>
             </Fragment>
@@ -466,6 +482,19 @@ export function Thread({
             </button>
           )}
           <AutoText id={composerId} value={text} onChange={setText} onKeyDown={onKeyDown} onKeyUp={onKeyUp} placeholder={`Write to ${first}`} className="min-w-0 flex-1 py-1.5 text-[15px] leading-relaxed placeholder:text-faint" maxRows={onBack ? 6 : 10} />
+          <div className="relative">
+            <button
+              onClick={() => setEmoji(!emoji)}
+              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${emoji ? "bg-sunk text-ink" : "text-muted hover:bg-sunk hover:text-ink"}`}
+              title="Emoji"
+              aria-label="Emoji"
+              aria-expanded={emoji}
+              data-emoji-button
+            >
+              <Icon name="smile" size={18} />
+            </button>
+            {emoji && <EmojiPicker className="absolute bottom-full right-0 mb-2" onPick={insertEmoji} onClose={() => setEmoji(false)} />}
+          </div>
           <div className="relative">
             <button
               onClick={() => { setMenuIndex(0); setMenu(!menu); }}

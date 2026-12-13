@@ -93,6 +93,14 @@ export function assertMatrixRequest(store: Store, method: string, path: string) 
   if (method === "POST" && new RegExp(`^${MATRIX_ROOM}/join$`).test(p)) return;
   if (method === "POST" && /^\/_matrix\/client\/v3\/user\/[^/]+\/filter$/.test(p)) return;
   if (method === "PUT" && new RegExp(`^${MATRIX_ROOM}/send/m\\.room\\.message/[^/]+$`).test(p) && !isDryRun()) return;
+  // A reaction the owner picked (matrix/reactions.ts), and taking back the owner's own reaction, never
+  // anything else (no deleting messages): as a message, only once DRY_RUN is off.
+  if (method === "PUT" && new RegExp(`^${MATRIX_ROOM}/send/m\\.reaction/[^/]+$`).test(p) && !isDryRun()) return;
+  const redact = p.match(new RegExp(`^${MATRIX_ROOM}/redact/([^/]+)/[^/]+$`));
+  if (method === "PUT" && redact && !isDryRun()) {
+    const id = decodeURIComponent(redact[1]);
+    if (store.signals.some((s) => s.reactions?.some((r) => r.own && r.eventId === id))) return;
+  }
   // Read, unread and archive passed on to the app (the owner did it here): nothing is sent to anyone but
   // the read mark, as when reading on the phone. Only the archive tag, only "marked unread".
   if (method === "POST" && new RegExp(`^${MATRIX_ROOM}/receipt/m\\.read/[^/]+$`).test(p)) return;

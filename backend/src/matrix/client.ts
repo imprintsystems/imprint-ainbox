@@ -2,11 +2,11 @@
 // One long-poll /sync loop; its position and a small room cache live in SQLite, so a restart
 // never repeats the full sync (Tuwunel was killed on repeated full syncs at a 512 MiB limit).
 import { randomUUID } from "node:crypto";
-import { assertMatrixRequest } from "@/db/guards";
-import { kvGet, kvSet } from "@/db/persist";
+import { assertMatrixRequest, isDryRun } from "@/db/guards";
+import { kvGet, kvSet, saveStore } from "@/db/persist";
 import { db, log } from "@/db/store";
 import { dropEchoedSends, ingest, looksUnnamed } from "@/engine/stitcher";
-import { ACTIVE_STATES, type Loop, type Person, type Store } from "@/engine/types";
+import { ACTIVE_STATES, type Loop, type Person, type Signal, type Store } from "@/engine/types";
 import { inboxConfig, type BridgeName } from "@/config";
 import { finishPull, openOrClose } from "@/integrations/pipeline";
 import { ownRemoteIds } from "@/bridges/login";
@@ -14,7 +14,8 @@ import { savedNameOf } from "@/bridges/names";
 import { ownWhatsAppLid } from "@/bridges/own";
 import { normPhone } from "@/engine/stitcher";
 import { applyMutes, applyReceipts, applyRoomAccountData, ARCHIVE_TAG, logRemote, mutedRooms, personOfRoom, roomOf } from "./remote-state";
-import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
+import { applyReactions, sameEmoji, type Who } from "./reactions";
+import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, isOwn, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
 
 const LOOKBACK_DAYS = 14;
 const FINISH_EVERY_MS = 10_000;
@@ -121,13 +122,16 @@ const FILTER = {
     account_data: { types: ["m.tag", "m.marked_unread", "com.famedly.marked_unread"] },
     ephemeral: { types: ["m.receipt"] },
     state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
-    timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+    // Reactions, and redactions (a reaction taken back): matrix/reactions.ts.
+    timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.reaction", "m.room.redaction", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
   },
 };
 
 const FILTER_KEY = JSON.stringify(FILTER);
 /** What /messages reads of a room. */
-const MESSAGES_FILTER = encodeURIComponent(JSON.stringify({ types: ["m.room.message", "m.sticker"] }));
+const MESSAGES_FILTER = encodeURIComponent(JSON.stringify({ types: ["m.room.message", "m.sticker", "m.reaction"] }));
+/** A room's reactions, read once (reactionsRead). */
+const REACTIONS_FILTER = encodeURIComponent(JSON.stringify({ types: ["m.reaction"] }));
 
 async function filterId(store: Store, state: SyncState) {
   if (state.filterId && state.filterKey === FILTER_KEY) return state.filterId;
@@ -156,6 +160,8 @@ export interface SyncIo {
   join(roomId: string): Promise<void>;
   /** Latest messages of a room, newest first (GET /rooms/{id}/messages?dir=b). */
   messages(roomId: string): Promise<MatrixEvent[]>;
+  /** Latest reactions of a room, newest first. */
+  reactions?(roomId: string): Promise<MatrixEvent[]>;
   /** A user's global display name (GET /profile/{id}/displayname). */
   profileName?(userId: string): Promise<string | undefined>;
   /** The owner's own ghosts when known for sure (WhatsApp: from the bridge, see bridges/own.ts). */
@@ -244,11 +250,17 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
   const isOwnEvent = (eventId: string) => store.signals.some((s) => s.externalId === `matrix-${eventId}` && s.direction === "outbound");
   const readRoom = (roomId: string, room: RoomCache, events: MatrixEvent[]) =>
     signalsFromRoom(roomId, room, events, { owner, server, own, since }) ?? signalsFromGroup(roomId, room, events, { owner, server, own, since, isOwnEvent });
+  // Who reacted, as the room knows them (after the messages they react to are in).
+  const whoIn =
+    (room: RoomCache): Who =>
+    (sender) => ({ own: sender === owner || isOwn(sender, server, own), author: (room.members[sender] || "").replace(/ \((WA|WhatsApp|LinkedIn)\)$/, "") || undefined });
+  let reacted = 0;
   for (const [roomId, r] of joined) {
     const room = state.rooms[roomId];
     const read = readRoom(roomId, room, r.timeline?.events ?? []);
     if (read) room.read = true;
     if (take(store, roomId, read)) touched.push(roomId);
+    reacted += applyReactions(store, r.timeline?.events ?? [], whoIn(room));
   }
   // Authors whose name arrived after their messages.
   const authorNames = new Map<string, string>();
@@ -284,6 +296,7 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     room.media = true;
     await nameSenders(events);
     if (take(store, roomId, readRoom(roomId, room, [...events].reverse()))) touched.push(roomId);
+    reacted += applyReactions(store, [...events].reverse(), whoIn(room));
   }
   // Once, after an update: chats read by versions that skipped photos, files and quoted replies are read
   // again. As history (no card, no sorting, nothing unarchived): only what was missing is added.
@@ -298,6 +311,20 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     if (!events) continue;
     room.media = true;
     for (const sig of readRoom(roomId, room, [...events].reverse())?.signals ?? []) ingest(store, { ...sig, history: true });
+    reacted += applyReactions(store, [...events].reverse(), whoIn(room));
+  }
+  // Once, after an update: the reactions made before this version read them (new ones come with /sync).
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    if (room.reactionsRead || !room.read || !io.reactions) continue;
+    if (caught >= CATCH_UP_PER_STEP) {
+      catchUpPending = true;
+      break;
+    }
+    caught++;
+    const events = await io.reactions(roomId).catch(() => null);
+    if (!events) continue;
+    room.reactionsRead = true;
+    reacted += applyReactions(store, [...events].reverse(), whoIn(room));
   }
   // What the owner did in the apps themselves: archive, marked unread, read, mute.
   const changes: string[] = [];
@@ -314,6 +341,8 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
   status.rooms = Object.keys(state.rooms).length;
   status.chats = Object.keys(store.chatRoutes ?? {}).filter((k) => store.chatRoutes![k].startsWith("matrix:")).length;
   if (touched.length) scheduleFinish(store);
+  // Only reactions changed: nothing else saves.
+  else if (reacted) saveStore(store);
   return touched;
 }
 
@@ -391,6 +420,28 @@ export async function archiveInApp(store: Store, person: Person, archived: boole
   if (room) (room.remote ??= {}).archived = archived;
 }
 
+/**
+ * React to a WhatsApp or LinkedIn message as the owner, or take the owner's reaction back (key null, or
+ * the same emoji again). One reaction per message: a new one replaces the owner's earlier one. Through the
+ * guard: sent only with DRY_RUN off, and only the owner's own reaction is ever taken back.
+ */
+export async function reactInApp(store: Store, person: Person, sig: Signal, key: string | null) {
+  if (!sig.externalId.startsWith("matrix-") || (sig.channel !== "whatsapp" && sig.channel !== "linkedin")) throw new Error("Reactions work on WhatsApp and LinkedIn messages");
+  const r = roomOf(store, person, sig.channel);
+  if (!r) throw new Error("This chat isn't connected to the app any more");
+  if (isDryRun()) throw new Error("Test mode is on: nothing is sent, reactions included");
+  const mine = sig.reactions?.find((x) => x.own);
+  if (mine) {
+    await mx(store, "PUT", `/_matrix/client/v3/rooms/${enc(r.roomId)}/redact/${enc(mine.eventId)}/${randomUUID()}`, {});
+    sig.reactions = sig.reactions!.filter((x) => x !== mine);
+  }
+  if (!key || (mine && sameEmoji(key, mine.key))) return;
+  const content = { "m.relates_to": { rel_type: "m.annotation", event_id: sig.externalId.slice("matrix-".length), key } };
+  const sent = await mx<{ event_id: string }>(store, "PUT", `/_matrix/client/v3/rooms/${enc(r.roomId)}/send/m.reaction/${randomUUID()}`, content);
+  // Its echo in /sync has the same event id: not added twice.
+  sig.reactions = [...(sig.reactions ?? []), { key, eventId: sent.event_id, own: true }];
+}
+
 /** Fire and forget from the routes: a failure is logged, the owner's action here already happened. */
 export function toApp(store: Store, what: string, work: Promise<unknown>) {
   void work.catch((e: Error) => log(store, "guard_block", `Couldn't pass "${what}" on to the app: ${e.message}`));
@@ -460,6 +511,7 @@ export async function syncForever(signal: AbortSignal) {
         },
         profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
         messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${MESSAGES_FILTER}`).then((r) => r.chunk),
+        reactions: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50&filter=${REACTIONS_FILTER}`).then((r) => r.chunk),
       });
       await readRemoteOnce(store, state);
       state.since = resp.next_batch;

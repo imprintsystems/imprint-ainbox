@@ -30,6 +30,7 @@ const PATHS: Record<string, React.ReactNode> = {
   settings: <><circle cx="12" cy="12" r="2.6" /><path d="M12 3.5v2.2M12 18.3v2.2M20.5 12h-2.2M5.7 12H3.5M18 6l-1.6 1.6M7.6 16.4 6 18M18 18l-1.6-1.6M7.6 7.6 6 6" /></>,
   unread: <><circle cx="12" cy="12" r="3.2" /></>,
   reply: <><path d="M9.5 7 4.5 12l5 5" /><path d="M4.8 12H14a5.5 5.5 0 0 1 5.5 5.5V19" /></>,
+  smile: <><circle cx="12" cy="12" r="8" /><path d="M8.8 14.2a4 4 0 0 0 6.4 0" /><path d="M9.5 10h.01M14.5 10h.01" /></>,
 };
 
 export type IconName = keyof typeof PATHS;

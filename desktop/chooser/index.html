@@ -29,6 +29,8 @@
       .bar { margin: 20px auto 0; width: 160px; height: 4px; border-radius: 2px; background: var(--sunk); overflow: hidden; }
       .bar div { width: 35%; height: 100%; background: var(--ink); border-radius: 2px; animation: go 1.4s ease-in-out infinite; }
       @keyframes go { 0% { transform: translateX(-100%); } 100% { transform: translateX(300%); } }
+      .back { display: block; margin: 4px auto 0; background: none; color: var(--muted); font-weight: 400; }
+      .back:hover { color: var(--ink); }
       [hidden] { display: none !important; }
     </style>
   </head>
@@ -36,8 +38,8 @@
     <main>
       <img src="icon.png" alt="" />
       <section id="choose">
-        <h1>Welcome to Ainbox</h1>
-        <p class="lead">Your email, WhatsApp, LinkedIn and Slack in one inbox, with replies ready before you open it.</p>
+        <h1 id="title">Welcome to Ainbox</h1>
+        <p class="lead" id="lead">Your email, WhatsApp, LinkedIn and Slack in one inbox, with replies ready before you open it.</p>
         <form class="card" id="server-form">
           <h2>I have a server</h2>
           <p>Ainbox already runs on your own server. Type its address.</p>
@@ -52,6 +54,7 @@
           <p class="note">You can also reach it from your phone: turn it on later in Memory → Account → Your phone.</p>
           <p class="error" id="here-error"></p>
         </div>
+        <button class="back" id="back" hidden>Keep it as it is</button>
       </section>
       <section id="starting" hidden>
         <h1>Starting your inbox</h1>
@@ -99,8 +102,17 @@
           $("here-error").textContent = String(err);
         }
       });
+      // Already set up (Change setup…): say what it is now, and the way back.
+      $("back").addEventListener("click", () => invoke("back_to_inbox"));
       window.addEventListener("hashchange", view);
-      invoke("setup_state").then((s) => { if (s.serverUrl) $("url").value = s.serverUrl; }).catch(() => {});
+      invoke("setup_state").then((s) => {
+        if (s.serverUrl) $("url").value = s.serverUrl;
+        if (!s.mode) return;
+        $("title").textContent = "Change setup";
+        $("lead").textContent = s.mode === "local" ? "Now: running on this computer." : `Now: your server, ${new URL(s.serverUrl).host}.`;
+        $("back").textContent = s.mode === "local" ? "Keep running it on this computer" : "Keep using my server";
+        $("back").hidden = false;
+      }).catch(() => {});
       view();
     </script>
   </body>

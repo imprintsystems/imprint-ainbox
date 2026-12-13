@@ -34,13 +34,15 @@ export function personOfRoom(store: Store, roomId: string): Person | undefined {
   return store.people.find((p) => !p.sample && routeKeys(p).some((k) => routes.has(k)));
 }
 
-/** The person's WhatsApp or LinkedIn room, and which app it is. */
-export function roomOf(store: Store, person: Person): { roomId: string; app: "whatsapp" | "linkedin" } | undefined {
+/** The person's WhatsApp or LinkedIn room (on `only` that app, when given), and which app it is. */
+export function roomOf(store: Store, person: Person, only?: "whatsapp" | "linkedin"): { roomId: string; app: "whatsapp" | "linkedin" } | undefined {
   for (const k of routeKeys(person)) {
     const r = store.chatRoutes?.[k];
     if (!r?.startsWith("matrix:")) continue;
     const linkedin = person.identifiers.linkedin.includes(k) || k.startsWith("linkedin-");
-    return { roomId: r.slice("matrix:".length), app: linkedin ? "linkedin" : "whatsapp" };
+    const app = linkedin ? "linkedin" : "whatsapp";
+    if (only && app !== only) continue;
+    return { roomId: r.slice("matrix:".length), app };
   }
   return undefined;
 }

@@ -208,6 +208,18 @@ export interface Signal {
     mediaText?: boolean;
     /** The message it quotes (chats): that message's externalId. */
     replyTo?: string;
+    /** WhatsApp, LinkedIn: the reactions on it, as the app has them (matrix/reactions.ts). */
+    reactions?: Reaction[];
+}
+/** One person's emoji on a message. The owner keeps at most one per message, as in WhatsApp. */
+export interface Reaction {
+    key: string;
+    /** The reaction's own Matrix event: what a removal names, and what takes the owner's back. */
+    eventId: string;
+    own?: boolean;
+    /** Who reacted (their name in the chat), and their chat-app id: one reaction per person and emoji. */
+    author?: string;
+    authorId?: string;
 }
 /**
  * A file that came with a message. `src` says where its bytes are, read through GET /api/media:
