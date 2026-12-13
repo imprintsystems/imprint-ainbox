@@ -30,6 +30,14 @@ export type SortingChoice = {
     apiKey: string;
     url?: string;
     model?: string;
+} | {
+    kind: "claude-cli";
+    model?: string;
+    bin?: string;
+} | {
+    kind: "codex-cli";
+    model?: string;
+    bin?: string;
 } | ({
     kind: "openai";
 } & OpenAiServer) | {

@@ -47,3 +47,27 @@ export async function llmChat(messages: ChatMessage[], opts: { maxTokens: number
   const text = out?.choices?.[0]?.message?.content;
   return text ? stripThinking(text) || null : null;
 }
+
+/** The models a server offers (/v1/models), to pick one instead of typing its name. Null: no answer. */
+export async function listModels(server: { url: string; apiKey?: string }, timeoutMs = 8000): Promise<string[] | null> {
+  const res = await fetch(v1(server.url, "models"), {
+    headers: server.apiKey ? { Authorization: `Bearer ${server.apiKey}` } : {},
+    signal: AbortSignal.timeout(timeoutMs),
+  }).catch(() => null);
+  if (!res?.ok) return null;
+  const out = (await res.json().catch(() => null)) as { data?: { id?: unknown }[] } | null;
+  if (!Array.isArray(out?.data)) return null;
+  return out.data.map((m) => m.id).filter((id): id is string => typeof id === "string").slice(0, 200);
+}
+
+/** Model servers that usually run on the same machine: their default addresses. */
+const NEARBY = [
+  { name: "Ollama", url: "http://127.0.0.1:11434" },
+  { name: "LM Studio", url: "http://127.0.0.1:1234" },
+];
+
+/** The ones answering next to this inbox, with their models (a quick look: they answer at once or not at all). */
+export async function nearbyServers(): Promise<{ name: string; url: string; models: string[] }[]> {
+  const found = await Promise.all(NEARBY.map(async (s) => ({ ...s, models: await listModels(s, 800) })));
+  return found.filter((s): s is { name: string; url: string; models: string[] } => s.models !== null);
+}

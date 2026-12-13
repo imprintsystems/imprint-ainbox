@@ -1,3 +1,4 @@
+import { complete } from "@/integrations/claude";
 import { llmChat } from "@/integrations/llm";
 import { sortingChoice, type SortingChoice } from "@/settings/providers";
 import { notWatched } from "./watch";
@@ -58,8 +59,10 @@ export interface Judgment {
   /** "patterns": TypeSafe was not asked because the patterns were confident (asks.ts, confidentRead). */
   by?: "typesafe" | "patterns";
   /** Which sorter was on (AINBOX_TYPESAFE) when this was made: switching sorter sorts again. */
-  mode?: "live" | "local" | "mock" | "off";
+  mode?: SortingMode;
 }
+
+export type SortingMode = "live" | "local" | "subscription" | "codex" | "mock" | "off";
 
 type Answer = { type: "noul"; noul: number } | { type: "choice"; choice: string; probabilities: Record<string, number> } | { type: "score"; score: number; probabilities: Record<string, number> };
 export type Ask = (body: TypeSafeRequest) => Promise<Record<string, Answer>>;
@@ -149,10 +152,16 @@ export function readAnswers(key: string, at: number, a: Record<string, Answer>):
 
 /**
  * Who sorts: the owner's choice in the app, else the environment (settings/providers.ts).
- * "live" is TypeSafe, "local" a model server answering the same typed questions.
+ * "live" is TypeSafe; "local" a model server, "subscription" Claude Code and "codex" Codex answering the
+ * same typed questions.
  */
-export function typesafeMode(c: SortingChoice = sortingChoice()): "live" | "local" | "mock" | "off" {
-  return ({ typesafe: "live", openai: "local", mock: "mock", off: "off" } as const)[c.kind];
+export function typesafeMode(c: SortingChoice = sortingChoice()): SortingMode {
+  return ({ typesafe: "live", openai: "local", "claude-cli": "subscription", "codex-cli": "codex", mock: "mock", off: "off" } as const)[c.kind];
+}
+
+/** Who answers the typed questions for this sorting mode (null: the inbox's own rules). */
+export function askFor(mode: SortingMode = typesafeMode()): Ask | null {
+  return { live: liveAsk, local: localAsk, subscription: cliAsk, codex: cliAsk, mock: mockAsk, off: null }[mode];
 }
 
 /** The TypeSafe model asked (jev). */
@@ -207,6 +216,16 @@ export const localAsk: Ask = async (body) => {
   if (c.kind !== "openai") throw new Error("Sorting is not set to a model server");
   const text = await llmChat([{ role: "system", content: p.system }, { role: "user", content: p.user }], { maxTokens: 300, json: true, temperature: 0 }, c);
   if (!text) throw new Error("Your model server did not answer");
+  return readLocal(body, text);
+};
+
+/** Claude Code or Codex with the owner's own login answers, like a model server would. */
+export const cliAsk: Ask = async (body) => {
+  const p = localPrompt(body);
+  const c = sortingChoice();
+  if (c.kind !== "claude-cli" && c.kind !== "codex-cli") throw new Error("Sorting is not set to Claude or Codex");
+  const text = await complete(p.system, p.user, 300, c);
+  if (!text) throw new Error(c.kind === "claude-cli" ? "Claude Code did not answer: is it installed and signed in?" : "Codex did not answer: is it installed and signed in?");
   return readLocal(body, text);
 };
 
@@ -276,7 +295,7 @@ export function useQuota(store: Store, what: "judged" | "drafts", max: number): 
   return true;
 }
 
-export async function judge(store: Store, person: Person, ask: Ask | null = typesafeMode() === "live" ? liveAsk : typesafeMode() === "local" ? localAsk : typesafeMode() === "mock" ? mockAsk : null): Promise<Judgment | null> {
+export async function judge(store: Store, person: Person, ask: Ask | null = askFor()): Promise<Judgment | null> {
   // Groups are sorted by code only (groupImportance): mentions and replies, never their whole text out.
   if (!ask || person.sample || person.group || store.owner.plain || notWatched(person)) return null;
   const key = judgmentKey(store, person);

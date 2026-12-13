@@ -194,7 +194,7 @@ export declare function snapshot(store: Store): {
         chats: number;
     };
     setup: {
-        sorting: "off" | "mock" | "local" | "live";
+        sorting: import("./judgments").SortingMode;
         drafts: "off" | "mock" | "subscription" | "codex" | "local" | "api";
         testMode: boolean;
         demo: boolean;

@@ -20,8 +20,9 @@ export interface Judgment {
     /** "patterns": TypeSafe was not asked because the patterns were confident (asks.ts, confidentRead). */
     by?: "typesafe" | "patterns";
     /** Which sorter was on (AINBOX_TYPESAFE) when this was made: switching sorter sorts again. */
-    mode?: "live" | "local" | "mock" | "off";
+    mode?: SortingMode;
 }
+export type SortingMode = "live" | "local" | "subscription" | "codex" | "mock" | "off";
 type Answer = {
     type: "noul";
     noul: number;
@@ -52,9 +53,12 @@ export declare function buildRequest(store: Store, person: Person): TypeSafeRequ
 export declare function readAnswers(key: string, at: number, a: Record<string, Answer>): Judgment;
 /**
  * Who sorts: the owner's choice in the app, else the environment (settings/providers.ts).
- * "live" is TypeSafe, "local" a model server answering the same typed questions.
+ * "live" is TypeSafe; "local" a model server, "subscription" Claude Code and "codex" Codex answering the
+ * same typed questions.
  */
-export declare function typesafeMode(c?: SortingChoice): "live" | "local" | "mock" | "off";
+export declare function typesafeMode(c?: SortingChoice): SortingMode;
+/** Who answers the typed questions for this sorting mode (null: the inbox's own rules). */
+export declare function askFor(mode?: SortingMode): Ask | null;
 /** The TypeSafe model asked (jev). */
 export declare function typesafeModel(): string;
 /** The typed questions TypeSafe gets, as one prompt for your own model; its JSON goes back into TypeSafe's answer shapes. */
@@ -65,6 +69,8 @@ export declare function localPrompt(body: TypeSafeRequest): {
 export declare function readLocal(body: TypeSafeRequest, text: string): Record<string, Answer>;
 /** Your own server answers instead of TypeSafe (AINBOX_TYPESAFE=local). */
 export declare const localAsk: Ask;
+/** Claude Code or Codex with the owner's own login answers, like a model server would. */
+export declare const cliAsk: Ask;
 export declare function lastTypeSafeRequest(): {
     at: number;
     request: TypeSafeRequest;

@@ -13,3 +13,14 @@ export declare function llmChat(messages: ChatMessage[], opts: {
     json?: boolean;
     temperature?: number;
 }, server?: OpenAiServer | null): Promise<string | null>;
+/** The models a server offers (/v1/models), to pick one instead of typing its name. Null: no answer. */
+export declare function listModels(server: {
+    url: string;
+    apiKey?: string;
+}, timeoutMs?: number): Promise<string[] | null>;
+/** The ones answering next to this inbox, with their models (a quick look: they answer at once or not at all). */
+export declare function nearbyServers(): Promise<{
+    name: string;
+    url: string;
+    models: string[];
+}[]>;

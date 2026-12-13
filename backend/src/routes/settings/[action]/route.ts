@@ -2,7 +2,9 @@ import { forgetVectors } from "@/db/labels-db";
 import { log, db } from "@/db/store";
 import { complete } from "@/integrations/claude";
 import { resortOpen } from "@/integrations/pipeline";
-import { liveAsk, localAsk, mockAsk } from "@/engine/judgments";
+import { askFor, typesafeMode } from "@/engine/judgments";
+import { assistantStatus } from "@/integrations/assistants";
+import { listModels, nearbyServers } from "@/integrations/llm";
 import { embed } from "@/labels/embed";
 import { cleanChoice, embeddingsIdentity, providers, providersView, saveChoice, TASKS, type Providers, type Task } from "@/settings/providers";
 
@@ -10,15 +12,28 @@ import { cleanChoice, embeddingsIdentity, providers, providersView, saveChoice, 
 //   GET  /api/settings/providers           the choices (keys never come back, only whether one is set)
 //   POST /api/settings/providers { task, choice }   save one task's choice; choice null = back to the environment's
 //   POST /api/settings/test { task }       try the current choice once with a tiny request
+//   GET  /api/settings/assistants          Claude Code and Codex on the machine running this inbox: found, signed in;
+//                                          and model servers answering next to it (Ollama, LM Studio)
+//   POST /api/settings/models { url, apiKey? }   the models a server offers
 export async function GET(_req: Request, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
+  if (action === "assistants") {
+    const [claude, codex, servers] = await Promise.all([assistantStatus("claude"), assistantStatus("codex"), nearbyServers()]);
+    return Response.json({ claude, codex, servers });
+  }
   if (action !== "providers") return Response.json({ error: `Unknown action ${action}` }, { status: 404 });
   return Response.json({ providers: providersView() });
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ action: string }> }) {
   const { action } = await ctx.params;
-  const body = (await req.json().catch(() => ({}))) as { task?: string; choice?: unknown };
+  const body = (await req.json().catch(() => ({}))) as { task?: string; choice?: unknown; url?: unknown; apiKey?: unknown };
+  if (action === "models") {
+    const url = typeof body.url === "string" ? body.url.trim().replace(/\/+$/, "") : "";
+    if (!/^https?:\/\/[^\s]+$/.test(url)) return Response.json({ error: "The address must start with http:// or https://" }, { status: 400 });
+    const models = await listModels({ url, apiKey: typeof body.apiKey === "string" && body.apiKey.trim() ? body.apiKey.trim() : undefined });
+    return models ? Response.json({ models }) : Response.json({ error: "No answer from this address: is the server running, and is the key right?" }, { status: 502 });
+  }
   const task = body.task as Task;
   if (!TASKS.includes(task)) return Response.json({ error: "Name the task: drafts, sorting or embeddings" }, { status: 400 });
   if (action === "providers") return save(task, body.choice);
@@ -60,7 +75,7 @@ async function tryChoice(task: Task): Promise<{ ok: boolean; detail: string }> {
       return text ? { ok: true, detail: `Answered in ${took()}: “${text.slice(0, 60)}”` } : { ok: false, detail: "No answer: check the address, key, model or login" };
     }
     if (task === "sorting") {
-      const ask = { typesafe: liveAsk, openai: localAsk, mock: mockAsk, off: null }[p.sorting.kind];
+      const ask = askFor(typesafeMode(p.sorting));
       if (!ask) return { ok: false, detail: "Sorting is off: simple rules sort your conversations" };
       const a = await ask({ model: "jev-latest", state: { owner: { name: "Owner" }, messages: [{ from: "Ana", text: "Can you send me the contract by Friday?" }] }, questions: { asks: { type: "noul", instructions: "Does the message ask the owner for something?" } } });
       return a.asks ? { ok: true, detail: `Answered in ${took()}` } : { ok: false, detail: "The answer had nothing in it" };

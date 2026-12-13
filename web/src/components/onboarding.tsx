@@ -6,6 +6,7 @@ import type { Snapshot } from "@/engine/view";
 import { CompanyFields } from "./company";
 import { post } from "@/lib/api";
 import { bridgeView, ChatConnect } from "./connect";
+import { ASSISTANTS, backToSetup, chooseAssistant, chooseServer, ServerFields, statusLine, usable, useAssistants, type Assistant } from "./assistants";
 import { AppIcon } from "./icons";
 import { MailConnect } from "./mail-connect";
 import { SlackSetup } from "./slack-setup";
@@ -107,7 +108,13 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
   const [step, setStep] = useState<"you" | "company" | "reading" | "connect" | "sample">(state.owner.name && state.owner.role ? "connect" : "you");
   const [name, setName] = useState(state.owner.name);
   const [role, setRole] = useState<Role | undefined>(state.owner.role);
-  const [plain, setPlain] = useState(!!state.owner.plain);
+  // Who reads: Claude or Codex with the owner's own subscription, what the inbox is set up with, or nobody.
+  const { status: assistants, refresh: lookAgain } = useAssistants();
+  const configured = (state.setup.drafts !== "off" && state.setup.drafts !== "mock") || (state.setup.sorting !== "off" && state.setup.sorting !== "mock");
+  const [reader, setReader] = useState<Assistant | "server" | "setup" | "plain" | null>(null);
+  const [server, setServer] = useState({ url: "", model: "", apiKey: "" });
+  const [checking, setChecking] = useState(false);
+  const picked = reader ?? (state.owner.plain ? "plain" : (["claude", "codex"] as const).find((a) => usable(assistants?.[a]) && assistants?.[a].signedIn) ?? (configured ? "setup" : assistants?.servers.length ? "server" : assistants ? "plain" : null));
   const [forCompany, setForCompany] = useState(true);
   const [company, setCompany] = useState(state.owner.company);
   const [about, setAbout] = useState(state.owner.profileMd);
@@ -179,22 +186,59 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
 
       {step === "reading" && (
         <div className="rise" data-step="reading">
-          <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">How AInbox reads your messages.</h1>
-          <div className="mt-10 grid gap-2">
-            {[
-              { on: false, title: "Sort and draft", text: `${sharing(state.setup)} Up to 100 conversations sorted and 40 drafts a day.` },
-              { on: true, title: "Just my inbox", text: "Nothing leaves your own inbox to sort your conversations. AInbox writes a draft only when you ask for one." },
-            ].map((o) => (
-              <button key={o.title} onClick={() => setPlain(o.on)} data-plain={o.on} className={`rounded-xl px-4 py-3 text-left ring-1 ${plain === o.on ? "bg-surface ring-ink" : "bg-surface ring-transparent hover:ring-line"}`}>
-                <div className="font-medium">{o.title}</div>
-                <div className="text-[13px] text-muted">{o.text}</div>
+          <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Who reads your messages?</h1>
+          <p className="mt-4 text-[15px] text-muted">To sort your conversations and write drafts, AInbox can use a subscription you already pay for. Up to 100 conversations sorted and 40 drafts a day.</p>
+          <div className="mt-8 grid gap-2">
+            {(["claude", "codex"] as const).map((a) => {
+              const ok = usable(assistants?.[a]);
+              return (
+                <button key={a} onClick={() => ok && setReader(a)} disabled={!ok} data-reader={a} className={`rounded-xl px-4 py-3 text-left ring-1 disabled:cursor-default ${picked === a ? "bg-surface ring-ink" : "bg-surface ring-transparent enabled:hover:ring-line"}`}>
+                  <div className={`font-medium ${ok ? "" : "text-muted"}`}>{ASSISTANTS[a].name}</div>
+                  <div className="text-[13px] text-muted">Sorts and drafts with {ASSISTANTS[a].plan}. Your messages go to {a === "claude" ? "Anthropic" : "OpenAI"} under your own login.</div>
+                  <div className={`mt-1 text-[12px] ${ok ? "text-good" : "text-faint"}`} data-reader-status>{statusLine(a, assistants?.[a])}</div>
+                </button>
+              );
+            })}
+            <div role="button" tabIndex={0} onClick={() => setReader("server")} onKeyDown={(e) => e.key === "Enter" && setReader("server")} data-reader="server" className={`cursor-pointer rounded-xl px-4 py-3 text-left ring-1 ${picked === "server" ? "bg-surface ring-ink" : "bg-surface ring-transparent hover:ring-line"}`}>
+              <div className="font-medium">Your own model server</div>
+              <div className="text-[13px] text-muted">Ollama, LM Studio, vLLM, llama.cpp or any provider with an OpenAI-style API. Your messages go to that address, nowhere else.</div>
+              {picked === "server" && <ServerFields value={server} onChange={setServer} nearby={assistants?.servers ?? []} />}
+            </div>
+            {configured && (
+              <button onClick={() => setReader("setup")} data-reader="setup" className={`rounded-xl px-4 py-3 text-left ring-1 ${picked === "setup" ? "bg-surface ring-ink" : "bg-surface ring-transparent hover:ring-line"}`}>
+                <div className="font-medium">How this inbox is set up</div>
+                <div className="text-[13px] text-muted">{sharing(state.setup)}</div>
               </button>
-            ))}
+            )}
+            <button onClick={() => setReader("plain")} data-reader="plain" className={`rounded-xl px-4 py-3 text-left ring-1 ${picked === "plain" ? "bg-surface ring-ink" : "bg-surface ring-transparent hover:ring-line"}`}>
+              <div className="font-medium">Just my inbox</div>
+              <div className="text-[13px] text-muted">Nothing leaves your own inbox to sort your conversations. Simple rules sort them, and AInbox writes a draft only when you ask for one.</div>
+            </button>
           </div>
-          <p className="mt-4 text-[13px] text-faint">Either way nothing goes out in your name until you press send. You can switch later in Memory, under Connected.</p>
+          {assistants && !(usable(assistants.claude) && usable(assistants.codex)) && (
+            <button onClick={() => void lookAgain()} className="mt-3 text-[13px] text-muted hover:text-ink" data-look-again>Installed or signed in just now? Check again</button>
+          )}
+          <p className="mt-4 text-[13px] text-faint">Either way nothing goes out in your name until you press send. You can change this later in Memory, under Models.</p>
+          {error && <p className="mt-3 text-[13px] text-warn" data-reader-error>{error}</p>}
           <div className="mt-8 flex items-center gap-4">
             <button onClick={() => setStep("company")} className="text-[14px] text-muted hover:text-ink">Back</button>
-            <button onClick={async () => (await save({ name, role, plain })) && setStep("connect")} className={`flex-1 ${button}`}>Continue</button>
+            <button
+              onClick={async () => {
+                if (!picked) return;
+                setChecking(true);
+                setError(null);
+                // Claude or Codex for both tasks; otherwise back to how the inbox is set up (undoing a try that failed).
+                const failed = picked === "claude" || picked === "codex" ? await chooseAssistant(picked) : picked === "server" ? await chooseServer(server) : await backToSetup();
+                setChecking(false);
+                if (failed) return setError(failed);
+                if (await save({ name, role, plain: picked === "plain" })) setStep("connect");
+              }}
+              disabled={!picked || checking || (picked === "server" && (!server.url.trim() || !server.model.trim()))}
+              className={`flex-1 ${button}`}
+              data-reader-continue
+            >
+              {checking ? `Asking ${picked === "codex" ? "Codex" : picked === "server" ? "your model server" : "Claude"} a first question…` : "Continue"}
+            </button>
           </div>
         </div>
       )}

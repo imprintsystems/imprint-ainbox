@@ -82,6 +82,8 @@ const SIGNAL_NAME: Record<string, string> = {
 const SORTING = {
   live: "TypeSafe sorts recent conversations.",
   local: "Your model server sorts recent conversations.",
+  subscription: "Your Claude subscription sorts recent conversations.",
+  codex: "Your Codex login sorts recent conversations.",
   mock: "Sorting uses test answers.",
   off: "Simple rules in your own inbox sort your conversations.",
 } as const;

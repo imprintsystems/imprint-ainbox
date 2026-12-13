@@ -1,6 +1,7 @@
 // Memory → Models: who writes drafts, who sorts, who computes embeddings for learned labels.
 // One choice per task; keys are sent once and never shown again.
 import { useCallback, useEffect, useState } from "react";
+import { ASSISTANTS, chooseAssistant, statusLine, usable, useAssistants, type Assistant } from "./assistants";
 
 type Task = "drafts" | "sorting" | "embeddings";
 type Field = "url" | "apiKey" | "model" | "bin";
@@ -40,8 +41,8 @@ const TASKS: { task: Task; title: string; what: string; options: Option[] }[] = 
       { kind: "off", name: "Off", fields: [], where: "No drafts. Nothing leaves this inbox." },
       SERVER,
       { kind: "anthropic", name: "Anthropic API (your key)", fields: ["apiKey", "model"], where: "Your messages go to Anthropic.", placeholder: { model: "claude-sonnet-4-5" } },
-      { kind: "claude-cli", name: "Claude Code on this machine (your subscription)", fields: ["model", "bin"], where: "Your messages go to Anthropic, through the Claude Code login on the machine running this inbox.", placeholder: { model: "sonnet", bin: "~/.local/bin/claude" } },
-      { kind: "codex-cli", name: "Codex on this machine (your ChatGPT plan)", fields: ["model", "bin"], where: "Your messages go to OpenAI, through the Codex login on the machine running this inbox.", placeholder: { bin: "codex" } },
+      { kind: "claude-cli", name: "Claude Code on this machine (your subscription)", fields: ["model", "bin"], where: "Your messages go to Anthropic, through the Claude Code login on the machine running this inbox.", placeholder: { model: "sonnet", bin: "Found automatically" } },
+      { kind: "codex-cli", name: "Codex on this machine (your ChatGPT plan)", fields: ["model", "bin"], where: "Your messages go to OpenAI, through the Codex login on the machine running this inbox.", placeholder: { bin: "Found automatically" } },
     ],
   },
   {
@@ -52,6 +53,8 @@ const TASKS: { task: Task; title: string; what: string; options: Option[] }[] = 
       { kind: "off", name: "Simple rules (no model)", fields: [], where: "Nothing leaves this inbox." },
       SERVER,
       { kind: "typesafe", name: "TypeSafe (your key)", fields: ["apiKey"], where: "Your messages go to TypeSafe." },
+      { kind: "claude-cli", name: "Claude Code on this machine (your subscription)", fields: ["model", "bin"], where: "Your messages go to Anthropic, through the Claude Code login on the machine running this inbox.", placeholder: { model: "sonnet", bin: "Found automatically" } },
+      { kind: "codex-cli", name: "Codex on this machine (your ChatGPT plan)", fields: ["model", "bin"], where: "Your messages go to OpenAI, through the Codex login on the machine running this inbox.", placeholder: { bin: "Found automatically" } },
     ],
   },
   {
@@ -83,10 +86,56 @@ export function Models() {
   if (!current) return <p className="px-1 text-[14px] text-muted">{error ?? "Loading…"}</p>;
   return (
     <div data-models>
+      <Subscriptions current={current} onChosen={() => void load()} />
       {TASKS.map((t) => (
-        <TaskBox key={t.task} {...t} current={current[t.task]} onSaved={(p) => setCurrent(p)} />
+        <TaskBox key={`${t.task}-${current[t.task].kind}`} {...t} current={current[t.task]} onSaved={(p) => setCurrent(p)} />
       ))}
     </div>
+  );
+}
+
+/** Claude or Codex, with the owner's own subscription, for drafts and sorting in one go. */
+function Subscriptions({ current, onChosen }: { current: Record<Task, Current>; onChosen: () => void }) {
+  const { status, refresh } = useAssistants();
+  const [busy, setBusy] = useState<Assistant | null>(null);
+  const [note, setNote] = useState<{ ok: boolean; text: string } | null>(null);
+  const choose = async (a: Assistant) => {
+    setBusy(a);
+    setNote(null);
+    const failed = await chooseAssistant(a);
+    setBusy(null);
+    setNote(failed ? { ok: false, text: failed } : { ok: true, text: `${ASSISTANTS[a].name} now sorts and writes drafts` });
+    onChosen();
+  };
+  return (
+    <section className="mb-6" data-subscriptions>
+      <h3 className="mb-1 px-1 text-[13px] font-medium text-muted">Your subscription</h3>
+      <p className="mb-2 px-1 text-[12px] text-faint">Sorting and drafts with a plan you already pay for. No key to paste.</p>
+      <div className="divide-y divide-line rounded-2xl border border-line bg-surface">
+        {(["claude", "codex"] as const).map((a) => {
+          const on = current.drafts.kind === ASSISTANTS[a].kind && current.sorting.kind === ASSISTANTS[a].kind;
+          return (
+            <div key={a} className="flex items-center gap-3 px-4 py-3" data-subscription={a}>
+              <div className="min-w-0 flex-1">
+                <div>{ASSISTANTS[a].name}</div>
+                <div className="text-[12px] text-muted">{statusLine(a, status?.[a])}</div>
+              </div>
+              {on ? (
+                <span className="shrink-0 text-[12px] text-good">In use</span>
+              ) : (
+                <button onClick={() => void choose(a)} disabled={!usable(status?.[a]) || !!busy} className="shrink-0 rounded-full bg-sunk px-3 py-1 text-[12px] text-muted hover:text-ink disabled:opacity-40">
+                  {busy === a ? "Asking…" : "Use for sorting and drafts"}
+                </button>
+              )}
+            </div>
+          );
+        })}
+      </div>
+      <div className="mt-1.5 flex items-center gap-3 px-1">
+        {note && <p className={`text-[12px] ${note.ok ? "text-good" : "text-warn"}`}>{note.text}</p>}
+        <button onClick={() => void refresh()} className="ml-auto text-[12px] text-faint hover:text-ink">Check again</button>
+      </div>
+    </section>
   );
 }
 

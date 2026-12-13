@@ -1,8 +1,9 @@
 import { execFile } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
-import { homedir, tmpdir } from "node:os";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { draftsChoice, type DraftsChoice } from "@/settings/providers";
+import { findAssistant } from "./assistants";
 import { llmChat } from "./llm";
 
 /**
@@ -54,10 +55,11 @@ function mockComplete(system: string, user: string): string | null {
   return JSON.stringify({ message: topic ? `Thanks for this. On “${topic}”: [gap]` : "Thanks for this. [gap]" });
 }
 
-/** Claude Code with the owner's own login on this machine (their subscription). */
+/** Claude Code with the owner's own login on this machine (their subscription). Nothing is kept: no tools, no session. */
 function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
-  const bin = c.bin || `${homedir()}/.local/bin/claude`;
-  const args = ["-p", "--model", c.model || "sonnet", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--output-format", "json"];
+  const bin = findAssistant("claude", c.bin);
+  if (!bin) return Promise.resolve(null);
+  const args = ["-p", "--model", c.model || "sonnet", "--system-prompt", system, "--tools", "", "--strict-mcp-config", "--setting-sources", "", "--no-session-persistence", "--output-format", "json"];
   const env = { ...process.env };
   delete env.ANTHROPIC_API_KEY;
   return new Promise((resolve) => {
@@ -82,7 +84,8 @@ function viaClaudeCli(system: string, user: string, c: { model?: string; bin?: s
  * is the answer.
  */
 function viaCodexCli(system: string, user: string, c: { model?: string; bin?: string }): Promise<string | null> {
-  const bin = c.bin || "codex";
+  const bin = findAssistant("codex", c.bin);
+  if (!bin) return Promise.resolve(null);
   const dir = mkdtempSync(join(tmpdir(), "ainbox-codex-"));
   const out = join(dir, "answer.txt");
   const args = ["exec", "--skip-git-repo-check", "--sandbox", "read-only", "--color", "never", "--output-last-message", out, ...(c.model ? ["--model", c.model] : []), "-"];

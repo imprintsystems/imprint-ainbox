@@ -1,6 +1,6 @@
 // Who does the model work, chosen per task by the owner (Memory → Models):
 //   drafts      drafts, promises and learned rules
-//   sorting     what each conversation needs (TypeSafe's typed questions, or your own server answering them)
+//   sorting     what each conversation needs (TypeSafe's typed questions, or your own model, Claude Code or Codex answering them)
 //   embeddings  vectors for learned Gmail labels
 // A choice saved in the app wins; without one, the environment variables decide, as before
 // (ANTHROPIC_API_KEY, LLM_URL, TYPESAFE_API_KEY, EMBEDDINGS_URL, AINBOX_DRAFTS, AINBOX_TYPESAFE).
@@ -21,7 +21,13 @@ export type DraftsChoice =
   | ({ kind: "openai" } & OpenAiServer)
   | { kind: "mock" };
 
-export type SortingChoice = { kind: "off" } | { kind: "typesafe"; apiKey: string; url?: string; model?: string } | ({ kind: "openai" } & OpenAiServer) | { kind: "mock" };
+export type SortingChoice =
+  | { kind: "off" }
+  | { kind: "typesafe"; apiKey: string; url?: string; model?: string }
+  | { kind: "claude-cli"; model?: string; bin?: string }
+  | { kind: "codex-cli"; model?: string; bin?: string }
+  | ({ kind: "openai" } & OpenAiServer)
+  | { kind: "mock" };
 
 /** tei: text-embeddings-inference's /embed. openai: /v1/embeddings (Ollama, vLLM, OpenAI...). */
 export type EmbeddingsChoice = { kind: "off" } | { kind: "tei"; url: string } | ({ kind: "openai" } & OpenAiServer);
@@ -36,7 +42,7 @@ export const TASKS: Task[] = ["drafts", "sorting", "embeddings"];
 
 const KINDS: Record<Task, string[]> = {
   drafts: ["off", "anthropic", "claude-cli", "codex-cli", "openai", "mock"],
-  sorting: ["off", "typesafe", "openai", "mock"],
+  sorting: ["off", "typesafe", "claude-cli", "codex-cli", "openai", "mock"],
   embeddings: ["off", "tei", "openai"],
 };
 
@@ -71,6 +77,8 @@ function sortingFromEnv(): SortingChoice {
   if (want === "mock") return { kind: "mock" };
   if (want === "local") return envServer() ?? { kind: "off" };
   if (want === "live") return typesafe ?? { kind: "off" };
+  if (want === "subscription") return { kind: "claude-cli", bin: env("AINBOX_CLAUDE_CLI"), model: env("AINBOX_CLAUDE_MODEL") };
+  if (want === "codex") return { kind: "codex-cli", bin: env("AINBOX_CODEX_CLI"), model: env("AINBOX_CODEX_MODEL") };
   return typesafe ?? envServer() ?? { kind: "off" };
 }
 

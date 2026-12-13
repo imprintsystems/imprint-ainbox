@@ -11,7 +11,7 @@
 import { getAccount, type StoredMessage } from "@/db/gmail-db";
 import { addAuto, addTeach, autoLabelled, examplesFor, isOwnWrite, isUserLabel, labelNames, labelState, messagesById, models, patchState, recentMessages, saveModel, saveVectors, setLabelNames, setOverride, vectors, wasAutoLabelled, writeCounts } from "@/db/labels-db";
 import { log } from "@/db/store";
-import { liveAsk, localAsk, NOUL_NO, NOUL_YES, typesafeMode, typesafeModel, type Ask } from "@/engine/judgments";
+import { askFor, liveAsk, NOUL_NO, NOUL_YES, typesafeMode, typesafeModel, type Ask } from "@/engine/judgments";
 import type { Store } from "@/engine/types";
 import { gmailLabelNames } from "@/mail/labels";
 import { embed, embeddingsOn, mailText } from "./embed";
@@ -34,7 +34,7 @@ export const labellingOn = () => embeddingsOn();
 export function labelAsk(): Ask | null {
   const mode = typesafeMode();
   if (mode === "live") return liveAsk;
-  if (mode === "local") return localAsk;
+  if (mode === "local" || mode === "subscription" || mode === "codex") return askFor(mode);
   if (mode !== "mock") return null;
   return async (body) => {
     const mail = body.state.mail as { subject: string; text: string };
