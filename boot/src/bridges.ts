@@ -16,6 +16,8 @@ export interface BridgePlace {
   dir: string;
   /** The double-puppeting registration's token: the bridge acts as the owner (read markers, archive and mute tags). */
   doublePuppetToken?: string;
+  /** WhatsApp: the name the owner's phone lists under linked devices (the bridge's default is "Mautrix-WhatsApp bridge"). */
+  deviceName?: string;
 }
 
 /**
@@ -63,6 +65,7 @@ export function patchBridgeConfig(yaml: string, bridge: Bridge, at: BridgePlace)
   doc.setIn(["double_puppet", "servers"], doc.createNode({}));
   // One bridge per person, so the names from the owner's own phone contacts are the right ones (the default
   // leaves .FullName out for shared bridges). Seen on a real account: 111 of 182 contacts showed as numbers.
+  if (bridge === "whatsapp" && at.deviceName) doc.setIn(["network", "os_name"], at.deviceName);
   if (bridge === "whatsapp") doc.setIn(["network", "displayname_template"], '{{or .FullName .BusinessName .PushName .Phone .RedactedPhone "Unknown user"}}');
   return doc.toString({ indent: 4 });
 }

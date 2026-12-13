@@ -14,6 +14,8 @@ export interface Layout {
   bin: { tuwunel: string; node: string } & Record<Bridge, string>;
   backendEntry: string;
   webDist: string | null;
+  /** What the owner's phone lists under WhatsApp's linked devices. */
+  deviceName: string;
 }
 
 const num = (v: string | undefined, d: number) => (v && Number.isInteger(Number(v)) ? Number(v) : d);
@@ -33,6 +35,7 @@ export function layoutFromEnv(env: NodeJS.ProcessEnv = process.env): Layout {
     },
     backendEntry: env.AINBOX_BACKEND_ENTRY ?? "/app/backend/dist/server.js",
     webDist: env.AINBOX_WEB_DIST ?? "/app/web/dist",
+    deviceName: env.AINBOX_DEVICE_NAME?.trim() || "Imprint inbox",
   };
 }
 

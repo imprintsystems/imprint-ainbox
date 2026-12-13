@@ -44,6 +44,12 @@ describe.each([
     expect(c.double_puppet.servers).toEqual({});
   });
 
+  it("names the linked device on the owner's phone (WhatsApp only)", () => {
+    const c = parse(patchBridgeConfig(fixture(file), bridge, { ...at(port, `/data/${bridge}`), deviceName: "Ainbox" }));
+    if (bridge === "whatsapp") expect(c.network.os_name).toBe("Ainbox");
+    else expect(c.network?.os_name).toBeUndefined();
+  });
+
   it("gives the same result when applied again (every start)", () => {
     const once = patchBridgeConfig(fixture(file), bridge, at(port, `/data/${bridge}`));
     expect(patchBridgeConfig(once, bridge, at(port, `/data/${bridge}`))).toBe(once);

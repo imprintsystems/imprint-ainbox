@@ -5,7 +5,7 @@ import { linkedPeople } from "./links";
 import { sendsView } from "./sending";
 import { labelStatus } from "@/labels/labeller";
 import { slackStatus } from "@/integrations/slack";
-import { loginView } from "@/bridges/login";
+import { importing, loginView } from "@/bridges/login";
 import { demoInbox, inboxConfigured } from "@/config";
 import { matrixStatus } from "@/matrix/client";
 import { drafter } from "@/integrations/claude";
@@ -173,11 +173,11 @@ export function snapshot(store: Store) {
 function bridgesStatus() {
   if (demoInbox()) {
     const connected = { state: "connected" as const, name: process.env.IMPRINT_DEMO_NAME ?? "Demo" };
-    return { configured: true as const, whatsapp: connected as ReturnType<typeof loginView>, linkedin: connected as ReturnType<typeof loginView>, lastSyncAt: Date.now(), error: undefined, rooms: undefined, chats: undefined };
+    return { configured: true as const, whatsapp: connected as ReturnType<typeof loginView>, linkedin: connected as ReturnType<typeof loginView>, importing: { whatsapp: false, linkedin: false }, lastSyncAt: Date.now(), error: undefined, rooms: undefined, chats: undefined };
   }
   if (!inboxConfigured()) return { configured: false as const };
   const m = matrixStatus();
-  return { configured: true as const, whatsapp: loginView("whatsapp"), linkedin: loginView("linkedin"), lastSyncAt: m.lastSyncAt || undefined, error: m.error, rooms: m.rooms, chats: m.chats };
+  return { configured: true as const, whatsapp: loginView("whatsapp"), linkedin: loginView("linkedin"), importing: { whatsapp: importing("whatsapp", m.lastNewRoomAt), linkedin: importing("linkedin", m.lastNewRoomAt) }, lastSyncAt: m.lastSyncAt || undefined, error: m.error, rooms: m.rooms, chats: m.chats };
 }
 
 export type Snapshot = ReturnType<typeof snapshot>;

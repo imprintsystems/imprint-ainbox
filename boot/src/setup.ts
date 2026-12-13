@@ -69,7 +69,7 @@ export async function prepareBridges(l: Layout, log: (s: string) => void, state?
       log(`[boot] ${b}: writing its config`);
       await runOnce(l.bin[b], ["-c", cfg, "-e"], dir);
     }
-    writePrivate(cfg, patchBridgeConfig(readFileSync(cfg, "utf8"), b, { server: l.server, matrixUrl: matrixUrl(l), port: l.bridgePorts[b], dir, doublePuppetToken: dp?.asToken }));
+    writePrivate(cfg, patchBridgeConfig(readFileSync(cfg, "utf8"), b, { server: l.server, matrixUrl: matrixUrl(l), port: l.bridgePorts[b], dir, doublePuppetToken: dp?.asToken, deviceName: l.deviceName }));
     if (!existsSync(reg)) {
       log(`[boot] ${b}: registering with the Matrix server`);
       // Fills in as_token, hs_token and the provisioning secret in config.yaml, and writes the registration.

@@ -210,6 +210,9 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
               <ChatRow key={ch} ch={ch} state={state} />
             ))}
           </div>
+          {state.bridges.configured && (state.bridges.importing.whatsapp || state.bridges.importing.linkedin) && (
+            <p className="mt-3 text-[13px] text-muted">Your chats keep arriving in the background. You can open your inbox now.</p>
+          )}
           {error && <p className="mt-3 text-[13px] text-warn">{error}</p>}
           <button onClick={async () => (await save({ done: true })) && onDone()} disabled={!state.live} className={`mt-8 w-full ${button}`}>Open my inbox</button>
           <div className="mt-4 flex justify-between text-[13px]">

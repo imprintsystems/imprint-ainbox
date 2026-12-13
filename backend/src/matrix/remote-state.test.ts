@@ -16,7 +16,7 @@ vi.stubGlobal(
 
 const { setInboxConfig } = await import("@/config");
 const { liveStore, replaceStore } = await import("@/db/store");
-const { applySync, archiveInApp, readInApp, unreadInApp } = await import("./client");
+const { applySync, archiveInApp, readInApp, readRemoteOnce, unreadInApp } = await import("./client");
 const { mutedRooms, personOfRoom, roomOf } = await import("./remote-state");
 const { assertMatrixRequest, Gate2Error } = await import("@/db/guards");
 const { notWatched } = await import("@/engine/watch");
@@ -84,6 +84,26 @@ describe("from the app to Imprint", () => {
     dennis = await step({ account_data: [tag()] });
     expect(dennis.archivedAt).toBeUndefined();
     expect(store.debug.some((d) => d.text === "Dennis Schmid: archived in the app")).toBe(true);
+  });
+
+  it("archived in WhatsApp before its messages were read (a first import): archived once they are", async () => {
+    // The first import: the room and its archive tag arrive, its messages not yet.
+    const early = { next_batch: "a", rooms: { join: { "!dm": { state: { events: [member(OWNER, "Owner"), member(DENNIS, "Dennis Schmid")] }, account_data: { events: [tag("m.lowpriority")] } } } } };
+    await applySync(store, state as never, early as never, {}, io);
+    expect(state.rooms["!dm"].remote?.archived).toBeUndefined();
+    let dennis = await step();
+    expect(dennis.archivedAt).toBeUndefined();
+    // The tags are read again now that the room has someone.
+    const f = vi.mocked(fetch);
+    const before = f.getMockImplementation();
+    f.mockImplementation(async (url) => new Response(String(url).includes("/tags") ? JSON.stringify({ tags: { "m.lowpriority": {} } }) : "{}", { status: 200 }));
+    try {
+      await readRemoteOnce(store, state as never);
+    } finally {
+      f.mockImplementation(before!);
+    }
+    dennis = store.people.find((p) => p.displayName === "Dennis Schmid")!;
+    expect(dennis.archivedAt).toBeDefined();
   });
 
   it("a new message keeps a WhatsApp chat archived", async () => {

@@ -64,7 +64,11 @@ export function ChatConnect({ ch, state, act }: { ch: Ch; state: Snapshot; act: 
   if (view?.state === "connected")
     return (
       <span className="flex items-center justify-end gap-3" data-connected={ch}>
-        <span className="text-[13px] text-good">Connected{view.name ? ` · ${view.name}` : ""}</span>
+        {state.bridges.importing[ch] ? (
+          <span className="text-[13px] text-muted" data-importing={ch}>Importing your chats…</span>
+        ) : (
+          <span className="text-[13px] text-good">Connected{view.name ? ` · ${view.name}` : ""}</span>
+        )}
         <button onClick={() => void run("disconnect")} className="text-[12px] text-faint hover:text-ink">Disconnect</button>
       </span>
     );

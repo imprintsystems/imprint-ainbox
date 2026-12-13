@@ -159,6 +159,10 @@ export declare function snapshot(store: Store): {
         configured: true;
         whatsapp: ReturnType<typeof loginView>;
         linkedin: ReturnType<typeof loginView>;
+        importing: {
+            whatsapp: boolean;
+            linkedin: boolean;
+        };
         lastSyncAt: number;
         error: undefined;
         rooms: undefined;
@@ -167,6 +171,7 @@ export declare function snapshot(store: Store): {
         configured: false;
         whatsapp?: undefined;
         linkedin?: undefined;
+        importing?: undefined;
         lastSyncAt?: undefined;
         error?: undefined;
         rooms?: undefined;
@@ -175,6 +180,10 @@ export declare function snapshot(store: Store): {
         configured: true;
         whatsapp: import("@/bridges/login").LoginView;
         linkedin: import("@/bridges/login").LoginView;
+        importing: {
+            whatsapp: boolean;
+            linkedin: boolean;
+        };
         lastSyncAt: number | undefined;
         error: string | undefined;
         rooms: number;

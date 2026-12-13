@@ -105,6 +105,8 @@ impl Local {
             .env("AINBOX_WEB_DIST", app.join("web"))
             .env("AINBOX_APP_TOKEN", &token)
             .env("AINBOX_PARENT_WATCH", "stdin")
+            // What the phone lists under WhatsApp's linked devices.
+            .env("AINBOX_DEVICE_NAME", "Ainbox")
             .env("HOST", "127.0.0.1")
             .env("NODE_ENV", "production")
             .env("DRY_RUN", if test_mode { "true" } else { "false" })

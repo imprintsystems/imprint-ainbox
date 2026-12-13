@@ -3,7 +3,8 @@
 // on 2026-12-09: start returns display_and_wait/qr or cookies with a field list; waiting returns the
 // next QR (~60 s) or a "complete" step.
 import { assertBridgeRequest } from "@/db/guards";
-import { log } from "@/db/store";
+import { saveStoreNow } from "@/db/persist";
+import { goLive, log } from "@/db/store";
 import type { Store } from "@/engine/types";
 import { inboxConfig, type BridgeName } from "@/config";
 import { tryLock, unlock, STALE_MS } from "./lock";
@@ -81,6 +82,12 @@ export function loginView(bridge: BridgeName): LoginView {
   return known ? { state: "connected", name: known.name } : (s?.view ?? { state: "idle" });
 }
 
+/** Chats still arriving after a login made in this run: no new chat for 3 minutes ends it (as watchImport). */
+export function importing(bridge: BridgeName, lastNewRoomAt: number): boolean {
+  const at = sessions[bridge]?.connectedAt;
+  return !!at && loginView(bridge).state === "connected" && Date.now() - Math.max(lastNewRoomAt, at) < 3 * 60_000 && Date.now() - at < STALE_MS;
+}
+
 // ---- WhatsApp ---------------------------------------------------------------------------------
 
 const QR_TIMEOUT_MS = 5 * 60_000;
@@ -123,7 +130,10 @@ async function runWhatsApp(store: Store, s: NonNullable<(typeof sessions)["whats
   const name = (await connectedLogins(store, 0)).whatsapp?.[0]?.name ?? "WhatsApp";
   s.view = { state: "connected", name };
   s.connectedAt = Date.now();
-  log(store, "ingest", `Connected WhatsApp (${name}); importing chats`);
+  // Live at once, like Gmail and Slack: the inbox opens while the chats are still importing.
+  const live = goLive();
+  saveStoreNow(live);
+  log(live, "ingest", `Connected WhatsApp (${name}); importing chats`);
   watchImport(s.connectedAt);
 }
 
@@ -184,7 +194,7 @@ export function cookieFields(step: NonNullable<Step["cookies"]>, headers: Record
 }
 
 export async function connectLinkedIn(store: Store, curl: string): Promise<LoginView> {
-  const s = (sessions.linkedin = { view: { state: "starting" } as LoginView });
+  const s: NonNullable<(typeof sessions)["linkedin"]> = (sessions.linkedin = { view: { state: "starting" } as LoginView });
   try {
     const step = await prov<Step>(store, "linkedin", "POST", "/_matrix/provision/v3/login/start/cookies", {});
     if (step.type !== "cookies" || !step.cookies) throw new Error(`Unexpected LinkedIn login step ${step.type}`);
@@ -194,7 +204,10 @@ export async function connectLinkedIn(store: Store, curl: string): Promise<Login
     whoCache.at = 0;
     const name = (await connectedLogins(store, 0)).linkedin?.[0]?.name ?? "LinkedIn";
     s.view = { state: "connected", name };
-    log(store, "ingest", `Connected LinkedIn (${name})`);
+    s.connectedAt = Date.now();
+    const live = goLive();
+    saveStoreNow(live);
+    log(live, "ingest", `Connected LinkedIn (${name}); importing chats`);
   } catch (e) {
     s.view = { state: "failed", error: (e as Error).message };
   }

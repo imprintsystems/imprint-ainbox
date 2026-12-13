@@ -28,6 +28,8 @@ interface SyncState {
   /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
   filterKey?: string;
   rooms: Record<string, RoomCache>;
+  /** Archive tags seen before their room had anyone (a first import) were dropped: read again, once. */
+  archiveRepaired?: boolean;
 }
 
 interface SyncResponse {
@@ -398,9 +400,9 @@ let rulesRead = false;
 /**
  * Once per room (inboxes from before archive sync) and once per start (mutes): the current archive tags
  * and push rules, which an incremental /sync doesn't repeat. A chat archived here but not in WhatsApp is
- * archived there now (Imprint's earlier archive wins once); LinkedIn's stay as they are.
+ * archived there now (Imprint's earlier archive wins once); LinkedIn's stay as they are. Exported for tests.
  */
-async function readRemoteOnce(store: Store, state: SyncState) {
+export async function readRemoteOnce(store: Store, state: SyncState) {
   if (!rulesRead) {
     const rules = await mx<unknown>(store, "GET", "/_matrix/client/v3/pushrules/").catch(() => null);
     if (rules) {
@@ -408,9 +410,19 @@ async function readRemoteOnce(store: Store, state: SyncState) {
       rulesRead = true;
     }
   }
+  if (!state.archiveRepaired) {
+    for (const [roomId, room] of Object.entries(state.rooms)) {
+      const person = room.remote?.archived ? personOfRoom(store, roomId) : undefined;
+      if (!person || person.archivedAt) continue;
+      room.remote!.archived = undefined;
+      room.remoteRead = false;
+    }
+    state.archiveRepaired = true;
+  }
   let n = 0;
   for (const [roomId, room] of Object.entries(state.rooms)) {
-    if (room.remoteRead) continue;
+    // Not before the room has someone (its messages read): the tag would have nobody to archive.
+    if (room.remoteRead || !personOfRoom(store, roomId)) continue;
     if (n++ >= CATCH_UP_PER_STEP) break;
     const tags = await mx<{ tags?: Record<string, unknown> }>(store, "GET", `${ownerPath()}/${enc(roomId)}/tags`).catch(() => null);
     if (!tags) continue;

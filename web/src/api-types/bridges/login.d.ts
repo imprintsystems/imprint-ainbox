@@ -58,6 +58,8 @@ export declare function connectedLogins(store: Store, maxAgeMs?: number): Promis
 /** Our own remote id per network, so own messages are recognised (see matrix/rooms.ts). */
 export declare function ownRemoteIds(store: Store): Promise<Partial<Record<BridgeName, string>>>;
 export declare function loginView(bridge: BridgeName): LoginView;
+/** Chats still arriving after a login made in this run: no new chat for 3 minutes ends it (as watchImport). */
+export declare function importing(bridge: BridgeName, lastNewRoomAt: number): boolean;
 export declare function startWhatsApp(store: Store): LoginView;
 export declare function cancelLogin(bridge: BridgeName): void;
 /** Headers and cookies of a "Copy as cURL" command, names lower-cased. */

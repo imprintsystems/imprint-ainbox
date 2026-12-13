@@ -53,12 +53,14 @@ export function applyRoomAccountData(store: Store, roomId: string, seen: RemoteR
     const c = (ev.content ?? {}) as Record<string, unknown>;
     if (ev.type === "m.tag") {
       const archived = Object.keys((c.tags ?? {}) as Record<string, unknown>).includes(ARCHIVE_TAG);
+      // A room whose messages aren't read yet (a first import) has nobody to archive: leave it unseen, so
+      // client.ts readRemoteOnce reads its tags again once it has someone.
+      if (!person) continue;
       if (seen.archived === archived) continue;
       const first = seen.archived === undefined;
       seen.archived = archived;
       // The first look at a room never unarchives: a chat archived in Imprint before archive sync stays archived.
       if (first && !archived) continue;
-      if (!person) continue;
       if (archived && !person.archivedAt) {
         archive(store, person);
         changed.push(`${person.displayName}: archived in the app`);
