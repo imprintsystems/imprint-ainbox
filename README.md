@@ -52,7 +52,16 @@ Or build the image yourself from this repository: `docker build -t ghcr.io/impri
 
 ## Or on your computer, no server
 
-The desktop app, **Ainbox** ([desktop/](desktop/)), runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server").
+The desktop app, **AInbox** ([desktop/](desktop/)), runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server").
+
+Mac: download it from [ainbox.imprintsystems.ai](https://ainbox.imprintsystems.ai) or the [Releases](https://github.com/imprintsystems/imprint-ainbox/releases). Linux (x86_64), for your user only, no sudo:
+
+```sh
+curl -fsSL https://ainbox.imprintsystems.ai/install.sh | sh                    # install or update
+curl -fsSL https://ainbox.imprintsystems.ai/install.sh | sh -s -- --uninstall  # remove (keeps your data)
+```
+
+It installs the AppImage from the latest release in `~/.local/share/ainbox`, with a menu entry and an `ainbox` command ([install.sh](install.sh)). The app then updates itself. AppImages need FUSE 2 (`libfuse2t64` on Ubuntu 24.04+): the script tells you if it is missing. The `.deb` is in the Releases too; it updates from the tray and asks for your password.
 
 **From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose a **6-digit code**. Then open ainbox.imprintsystems.ai on the phone, sign in, type the code once. The computer checks it (one try every 30 seconds) and warns you of every wrong one, here and by mail. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
 
