@@ -19,7 +19,12 @@ import { dirname, join } from "node:path";
 const NODE_VERSION = "v24.24.0";
 const BRIDGE_TAG = "v0.2611.0"; // = v26.11, the same release as the server's pinned images
 const OLM_VERSION = "3.2.16"; // what the bridges' macOS builds were linked against
-const OLM_SHA256 = "1e90f9891009965fd064be747616da46b232086fe270b77605ec9bda34272a68";
+// Matrix's GitLab sits behind Cloudflare, which answers CI runners 406; Debian's copy is the fallback (its
+// +dfsg tarball only drops prebuilt files the build doesn't use: two DLLs, a gradle jar, doctest).
+const OLM_SOURCES = [
+  { url: `https://gitlab.matrix.org/matrix-org/olm/-/archive/${OLM_VERSION}/olm-${OLM_VERSION}.tar.gz`, name: `olm-${OLM_VERSION}.tar.gz`, sha256: "1e90f9891009965fd064be747616da46b232086fe270b77605ec9bda34272a68" },
+  { url: `https://deb.debian.org/debian/pool/main/o/olm/olm_${OLM_VERSION}+dfsg.orig.tar.xz`, name: `olm_${OLM_VERSION}+dfsg.orig.tar.xz`, sha256: "049655f24e4b18beb62b5a4147c0e18c2b3600b56d6db86ab2c8893f8a3810d9" },
+];
 
 const here = dirname(import.meta.dirname);
 const repo = dirname(here);
@@ -122,12 +127,20 @@ async function servers() {
  * (which no longer has it). Compiled from the version they were linked against, placed beside them.
  */
 async function libolm() {
-  const name = `olm-${OLM_VERSION}.tar.gz`;
-  const file = await checked(`https://gitlab.matrix.org/matrix-org/olm/-/archive/${OLM_VERSION}/${name}`, name, `${OLM_SHA256}  ${name}`);
+  let file: string | undefined;
+  for (const s of OLM_SOURCES) {
+    try {
+      file = await checked(s.url, s.name, `${s.sha256}  ${s.name}`);
+      break;
+    } catch (e) {
+      console.warn(`libolm: ${(e as Error).message}`);
+    }
+  }
+  if (!file) throw new Error("libolm: no source could be downloaded");
   const src = join(cache, `olm-${OLM_VERSION}`);
   const build = join(src, "build");
   rmSync(src, { recursive: true, force: true });
-  run(tar, ["-xzf", file, "-C", cache]);
+  run(tar, ["-xf", file, "-C", cache]);
   // List's copy assignment increments a const pointer, which current Clang refuses even uninstantiated.
   const list = join(src, "include", "olm", "list.hh");
   const fixed = readFileSync(list, "utf8").replace("T * const other_pos = other._data;", "T const * other_pos = other._data;").replace("*this_pos = *other;", "*this_pos = *other_pos;");

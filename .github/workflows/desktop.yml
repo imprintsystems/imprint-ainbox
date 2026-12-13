@@ -22,6 +22,15 @@ jobs:
   linux:
     runs-on: ubuntu-24.04
     steps:
+      - name: Updater key (a release needs it; a run by hand builds without update signatures)
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then exit 0; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing or empty: add the updater key (~/.tauri/ainbox-updater.key) before tagging."
+            exit 1
+          fi
+          echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: packages without update signatures (installed apps won't take them as updates)."
+          echo "NO_UPDATER_KEY=1" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - name: System libraries for the window and the tray
         run: sudo apt-get update && sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev patchelf xvfb libfuse2t64
@@ -43,8 +52,11 @@ jobs:
         working-directory: desktop
         # On a tag v1.2.3 the version is 1.2.3; by hand, the one in tauri.conf.json.
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V=(--config "{\"version\":\"${GITHUB_REF_NAME#v}\"}"); else V=(); fi
-          pnpm exec tauri build --bundles deb,appimage "${V[@]}"
+          C='{'
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then C+="\"version\":\"${GITHUB_REF_NAME#v}\","; fi
+          if [ -n "${NO_UPDATER_KEY:-}" ]; then unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; C+='"bundle":{"createUpdaterArtifacts":false},'; fi
+          C="${C%,}}"
+          pnpm exec tauri build --bundles deb,appimage --config "$C"
       - name: Update from the previous release (the release is published only if this works)
         if: startsWith(github.ref, 'refs/tags/v')
         run: |
@@ -63,6 +75,15 @@ jobs:
   macos:
     runs-on: macos-15
     steps:
+      - name: Updater key (a release needs it; a run by hand builds without update signatures)
+        run: |
+          if [ -n "$TAURI_SIGNING_PRIVATE_KEY" ]; then exit 0; fi
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            echo "::error::The repository secret TAURI_SIGNING_PRIVATE_KEY is missing or empty: add the updater key (~/.tauri/ainbox-updater.key) before tagging."
+            exit 1
+          fi
+          echo "::warning::No TAURI_SIGNING_PRIVATE_KEY: packages without update signatures (installed apps won't take them as updates)."
+          echo "NO_UPDATER_KEY=1" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
@@ -87,8 +108,11 @@ jobs:
         working-directory: desktop
         # On a tag v1.2.3 the version is 1.2.3; by hand, the one in tauri.conf.json.
         run: |
-          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then V=(--config "{\"version\":\"${GITHUB_REF_NAME#v}\"}"); else V=(); fi
-          pnpm exec tauri build --bundles app,dmg "${V[@]}"
+          C='{'
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then C+="\"version\":\"${GITHUB_REF_NAME#v}\","; fi
+          if [ -n "${NO_UPDATER_KEY:-}" ]; then unset TAURI_SIGNING_PRIVATE_KEY TAURI_SIGNING_PRIVATE_KEY_PASSWORD; C+='"bundle":{"createUpdaterArtifacts":false},'; fi
+          C="${C%,}}"
+          pnpm exec tauri build --bundles app,dmg --config "$C"
       - uses: actions/upload-artifact@v4
         with:
           name: ainbox-macos-arm64
