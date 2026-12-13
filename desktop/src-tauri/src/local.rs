@@ -62,7 +62,7 @@ impl Local {
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         let node = exe("node");
         if !node.exists() || !app.join("boot.mjs").exists() {
-            return Err(format!("The app's runtime is missing ({}): reinstall Imprint", runtime.display()));
+            return Err(format!("The app's runtime is missing ({}): reinstall Ainbox", runtime.display()));
         }
         #[cfg(unix)]
         for name in ["node", "tuwunel", "mautrix-whatsapp", "mautrix-linkedin"] {

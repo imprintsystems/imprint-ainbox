@@ -1,9 +1,9 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Imprint",
-  "mainBinaryName": "imprint-inbox",
+  "productName": "Ainbox",
+  "mainBinaryName": "ainbox",
   "version": "0.1.0",
-  "identifier": "ai.imprint.inbox",
+  "identifier": "ai.ainbox.desktop",
   "build": {
     "frontendDist": "../chooser"
   },

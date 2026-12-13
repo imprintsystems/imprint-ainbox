@@ -47,7 +47,7 @@ jobs:
           pnpm exec tauri build --bundles deb,appimage "${V[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: imprint-linux-x64
+          name: ainbox-linux-x64
           path: |
             desktop/src-tauri/target/release/bundle/deb/*.deb*
             desktop/src-tauri/target/release/bundle/appimage/*.AppImage*
@@ -83,7 +83,7 @@ jobs:
           pnpm exec tauri build --bundles app,dmg "${V[@]}"
       - uses: actions/upload-artifact@v4
         with:
-          name: imprint-macos-arm64
+          name: ainbox-macos-arm64
           path: |
             desktop/src-tauri/target/release/bundle/dmg/*.dmg
             desktop/src-tauri/target/release/bundle/macos/*.app.tar.gz*
@@ -108,4 +108,4 @@ jobs:
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Imprint ${GITHUB_REF_NAME#v}" --generate-notes
+        run: gh release create "$GITHUB_REF_NAME" dist/* --title "Ainbox ${GITHUB_REF_NAME#v}" --generate-notes

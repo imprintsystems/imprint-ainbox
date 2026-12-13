@@ -1,4 +1,4 @@
-//! Imprint on your computer. One window: the setup page the first time (chooser/index.html), then the
+//! Ainbox on your computer. One window: the setup page the first time (chooser/index.html), then the
 //! inbox itself, from the owner's server or from this computer. "Run it here" starts everything in
 //! the background (local.rs); the app has to stay running for messages to arrive, so closing the
 //! window keeps it in the tray, and it starts at login (both can be changed in the tray menu).
@@ -131,7 +131,7 @@ fn setup_state(s: State<'_, Shared>) -> serde_json::Value {
     serde_json::json!({ "mode": cfg.mode, "serverUrl": cfg.server_url, "status": *s.status.lock().unwrap(), "testMode": cfg.test_mode })
 }
 
-/// Check the address answers like an Imprint inbox, save it, open it.
+/// Check the address answers like an Ainbox inbox, save it, open it.
 #[tauri::command]
 async fn use_server(app: AppHandle, s: State<'_, Shared>, url: String) -> Result<(), String> {
     let url = clean_url(&url)?;
@@ -157,13 +157,13 @@ fn check_server(url: &str) -> Result<(), String> {
         Ok(resp) => resp.into_json().unwrap_or_default(),
         // 503: the inbox is there, WhatsApp/LinkedIn not syncing; still the right address.
         Err(ureq::Error::Status(503, resp)) => resp.into_json().unwrap_or_default(),
-        Err(ureq::Error::Status(code, _)) => return Err(format!("{url} answered {code}: is it an Imprint inbox?")),
+        Err(ureq::Error::Status(code, _)) => return Err(format!("{url} answered {code}: is it an Ainbox inbox?")),
         Err(e) => return Err(format!("Couldn't reach {url} ({e})")),
     };
     if body.get("ok").is_some() && body.get("matrix").is_some() {
         Ok(())
     } else {
-        Err(format!("{url} doesn't look like an Imprint inbox"))
+        Err(format!("{url} doesn't look like an Ainbox inbox"))
     }
 }
 
@@ -263,12 +263,12 @@ fn watch_local(app: &AppHandle, s: &Shared) -> bool {
 
 fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Open Imprint", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open Ainbox", true, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Change setup…", true, None::<&str>)?;
     let test = CheckMenuItem::with_id(app, "test", "Test mode: nothing is sent", true, s.cfg.lock().unwrap().test_mode, None::<&str>)?;
     let login = CheckMenuItem::with_id(app, "login", "Start at login", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
     let updates = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Imprint", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit Ainbox", true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(app, &[&status, &sep()?, &open, &setup, &sep()?, &test, &login, &updates, &sep()?, &quit])?;
     *s.status_item.lock().unwrap() = Some(status);
@@ -277,7 +277,7 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let s2 = s.clone();
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("an app icon"))
-        .tooltip("Imprint")
+        .tooltip("Ainbox")
         .menu(&menu)
         .on_menu_event(move |app, e| match e.id().as_ref() {
             "open" => show(app),
@@ -327,7 +327,7 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
 fn main_window(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Imprint")
+        .title("Ainbox")
         .inner_size(1200.0, 820.0)
         .min_inner_size(380.0, 520.0)
         .visible(visible)
@@ -404,7 +404,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Imprint couldn't start");
+        .expect("Ainbox couldn't start");
     app.run(|app, e| match e {
         // Whatever ends the app ends the local inbox with it, in order.
         RunEvent::Exit => {

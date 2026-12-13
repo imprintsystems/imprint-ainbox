@@ -3,7 +3,8 @@
 //   node scripts/runtime.ts [linux-x64 | linux-arm64 | darwin-arm64 | win32-x64]   (default: this machine)
 // Linux: the Matrix server and the bridges are copied out of the same pinned images as the server's
 // Dockerfile (needs Docker), so the app and the server run the same builds.
-// macOS (Apple Silicon): the bridges' own release builds, checked against their sha256sums; the
+// macOS (Apple Silicon): the bridges' own release builds, checked against their sha256sums, with the libolm
+// they load compiled beside them (needs CMake); the
 // Matrix server has no macOS build, so CI compiles it and passes its path as AINBOX_TUWUNEL_MACOS.
 // Windows: nobody publishes Windows builds of these three, so they are compiled from the same tags
 // (see the README) and AINBOX_WINDOWS_BINS names the folder holding tuwunel.exe, mautrix-whatsapp.exe and
@@ -17,6 +18,8 @@ import { dirname, join } from "node:path";
 
 const NODE_VERSION = "v24.24.0";
 const BRIDGE_TAG = "v0.2611.0"; // = v26.11, the same release as the server's pinned images
+const OLM_VERSION = "3.2.16"; // what the bridges' macOS builds were linked against
+const OLM_SHA256 = "1e90f9891009965fd064be747616da46b232086fe270b77605ec9bda34272a68";
 
 const here = dirname(import.meta.dirname);
 const repo = dirname(here);
@@ -107,18 +110,42 @@ async function servers() {
     copyFileSync(await checked(`${base}/${name}`, name, sums), join(bin, `mautrix-${b}`));
     chmodSync(join(bin, `mautrix-${b}`), 0o755);
   }
+  await libolm();
   const tuwunel = process.env.AINBOX_TUWUNEL_MACOS;
   if (!tuwunel || !existsSync(tuwunel)) throw new Error("Tuwunel has no macOS build: compile it (cargo build --release in matrix-construct/tuwunel, see .github/workflows/desktop.yml) and set AINBOX_TUWUNEL_MACOS");
   copyFileSync(tuwunel, join(bin, "tuwunel"));
   chmodSync(join(bin, "tuwunel"), 0o755);
 }
 
+/**
+ * The bridges' macOS builds load @rpath/libolm.3.dylib, looked for next to them first, then in Homebrew
+ * (which no longer has it). Compiled from the version they were linked against, placed beside them.
+ */
+async function libolm() {
+  const name = `olm-${OLM_VERSION}.tar.gz`;
+  const file = await checked(`https://gitlab.matrix.org/matrix-org/olm/-/archive/${OLM_VERSION}/${name}`, name, `${OLM_SHA256}  ${name}`);
+  const src = join(cache, `olm-${OLM_VERSION}`);
+  const build = join(src, "build");
+  rmSync(src, { recursive: true, force: true });
+  run(tar, ["-xzf", file, "-C", cache]);
+  // List's copy assignment increments a const pointer, which current Clang refuses even uninstantiated.
+  const list = join(src, "include", "olm", "list.hh");
+  const fixed = readFileSync(list, "utf8").replace("T * const other_pos = other._data;", "T const * other_pos = other._data;").replace("*this_pos = *other;", "*this_pos = *other_pos;");
+  writeFileSync(list, fixed);
+  run("cmake", ["-S", src, "-B", build, "-DCMAKE_BUILD_TYPE=Release", "-DOLM_TESTS=OFF", "-DCMAKE_POLICY_VERSION_MINIMUM=3.5", "-DCMAKE_OSX_ARCHITECTURES=arm64", "-DCMAKE_OSX_DEPLOYMENT_TARGET=13.0"]);
+  run("cmake", ["--build", build, "--parallel"]);
+  copyFileSync(join(build, "libolm.3.dylib"), join(out, "bin", "libolm.3.dylib"));
+  run("install_name_tool", ["-id", "@rpath/libolm.3.dylib", join(out, "bin", "libolm.3.dylib")]);
+}
+
 /** boot, the backend (each one file, no node_modules) and the web app. */
 function inbox() {
   const app = join(out, "app");
   mkdirSync(app, { recursive: true });
-  // esbuild's own launcher, through Node: .bin/esbuild is a shell script, which Windows can't start.
-  const esbuild = (args: string[]) => run(process.execPath, [join(repo, "backend", "node_modules", "esbuild", "bin", "esbuild"), ...args]);
+  // esbuild's own launcher, through Node on Windows: .bin/esbuild is a shell script, which Windows can't start.
+  // Elsewhere esbuild's install replaces bin/esbuild with the native binary, which Node can't read: run it as is.
+  const esbuildBin = join(repo, "backend", "node_modules", "esbuild", "bin", "esbuild");
+  const esbuild = (args: string[]) => (platform() === "win32" ? run(process.execPath, [esbuildBin, ...args]) : run(esbuildBin, args));
   // Some dependencies still call require(): give the ESM bundle one.
   const banner = "import { createRequire as __cr } from 'node:module'; const require = __cr(import.meta.url);";
   esbuild(["backend/src/server.ts", "--bundle", "--platform=node", "--format=esm", "--target=node24", `--outfile=${join(app, "server.js")}`, "--log-level=warning", `--banner:js=${banner}`, "--tsconfig=backend/tsconfig.json"]);

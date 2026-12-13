@@ -28,5 +28,5 @@ for (const f of files) {
   if (kind.short) platforms[kind.short] = entry;
 }
 if (!Object.keys(platforms).length) throw new Error(`No signed package in ${dir}`);
-writeFileSync(join(dir, "latest.json"), JSON.stringify({ version, notes: `Imprint ${version}`, pub_date: new Date().toISOString(), platforms }, null, 2));
+writeFileSync(join(dir, "latest.json"), JSON.stringify({ version, notes: `Ainbox ${version}`, pub_date: new Date().toISOString(), platforms }, null, 2));
 console.log(`latest.json for ${version}: ${Object.keys(platforms).join(", ")}`);
