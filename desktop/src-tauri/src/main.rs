@@ -1,7 +1,8 @@
 //! Ainbox on your computer. One window: the setup page the first time (chooser/index.html), then the
 //! inbox itself, from the owner's server or from this computer. "Run it here" starts everything in
 //! the background (local.rs); the app has to stay running for messages to arrive, so closing the
-//! window keeps it in the tray, and it starts at login (both can be changed in the tray menu).
+//! window keeps it in the tray, and it starts at login (both can be changed in the tray menu, and on
+//! macOS in the menu bar's "Ainbox" menu).
 //!
 //! For the automated test (test/e2e.ts): IMPRINT_DESKTOP_CONFIG_DIR and IMPRINT_DESKTOP_DATA_DIR move
 //! the app's folders, IMPRINT_DESKTOP_CHOICE ("local" or "server=<url>") answers the first launch,
@@ -19,7 +20,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
-use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem};
+use tauri::menu::{CheckMenuItem, Menu, MenuItem, PredefinedMenuItem, Submenu};
 use tauri::tray::TrayIconBuilder;
 use tauri::webview::NewWindowResponse;
 use tauri::{AppHandle, Manager, RunEvent, State, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder, WindowEvent, Wry};
@@ -259,7 +260,53 @@ fn watch_local(app: &AppHandle, s: &Shared) -> bool {
     }
 }
 
-// ---- tray
+// ---- tray, and the app's own menu
+
+/// macOS: the same choices in the menu bar's "Ainbox" menu, which a crowded menu bar (or the notch) can't
+/// hide the way it hides tray icons; with Edit and Window menus for the usual shortcuts. Same ids as the
+/// tray's items: the tray's handler gets every menu event.
+#[cfg(target_os = "macos")]
+fn app_menu(app: &AppHandle, test_on: bool, login_on: bool) -> tauri::Result<(CheckMenuItem<Wry>, CheckMenuItem<Wry>)> {
+    let test = CheckMenuItem::with_id(app, "test", "Test mode: nothing is sent", true, test_on, None::<&str>)?;
+    let login = CheckMenuItem::with_id(app, "login", "Start at login", true, login_on, None::<&str>)?;
+    let sep = || PredefinedMenuItem::separator(app);
+    let ainbox = Submenu::with_items(
+        app,
+        "Ainbox",
+        true,
+        &[
+            &PredefinedMenuItem::about(app, None, None)?,
+            &sep()?,
+            &MenuItem::with_id(app, "setup", "Change setup…", true, None::<&str>)?,
+            &test,
+            &login,
+            &MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?,
+            &sep()?,
+            &PredefinedMenuItem::hide(app, None)?,
+            &PredefinedMenuItem::hide_others(app, None)?,
+            &PredefinedMenuItem::show_all(app, None)?,
+            &sep()?,
+            &MenuItem::with_id(app, "quit", "Quit Ainbox", true, Some("CmdOrCtrl+Q"))?,
+        ],
+    )?;
+    let edit = Submenu::with_items(
+        app,
+        "Edit",
+        true,
+        &[
+            &PredefinedMenuItem::undo(app, None)?,
+            &PredefinedMenuItem::redo(app, None)?,
+            &sep()?,
+            &PredefinedMenuItem::cut(app, None)?,
+            &PredefinedMenuItem::copy(app, None)?,
+            &PredefinedMenuItem::paste(app, None)?,
+            &PredefinedMenuItem::select_all(app, None)?,
+        ],
+    )?;
+    let window = Submenu::with_items(app, "Window", true, &[&PredefinedMenuItem::minimize(app, None)?, &PredefinedMenuItem::close_window(app, None)?])?;
+    app.set_menu(Menu::with_items(app, &[&ainbox, &edit, &window])?)?;
+    Ok((test, login))
+}
 
 fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
@@ -274,6 +321,14 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     *s.status_item.lock().unwrap() = Some(status);
     *s.update_item.lock().unwrap() = Some(updates);
     *s.test_item.lock().unwrap() = Some(test.clone());
+    // Both menus' checkmarks follow every change.
+    #[cfg(target_os = "macos")]
+    let (tests, logins) = {
+        let (t, l) = app_menu(app, test.is_checked()?, login.is_checked()?)?;
+        (vec![test, t], vec![login, l])
+    };
+    #[cfg(not(target_os = "macos"))]
+    let (tests, logins) = (vec![test], vec![login]);
     let s2 = s.clone();
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("an app icon"))
@@ -292,7 +347,9 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
                     let _ = cfg.save(&s2.cfg_path);
                     cfg.test_mode
                 };
-                let _ = test.set_checked(on);
+                for t in &tests {
+                    let _ = t.set_checked(on);
+                }
                 // The local inbox reads it at start: start it again (a few seconds).
                 // The new start has a new launch token: the window waits on "Starting…" and reopens the inbox.
                 if s2.cfg.lock().unwrap().mode == Some(Mode::Local) {
@@ -309,7 +366,9 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
                 let a = app.autolaunch();
                 let on = a.is_enabled().unwrap_or(false);
                 let _ = if on { a.disable() } else { a.enable() };
-                let _ = login.set_checked(!on);
+                for l in &logins {
+                    let _ = l.set_checked(!on);
+                }
             }
             "update" => update::on_click(app, &s2),
             "quit" => {
