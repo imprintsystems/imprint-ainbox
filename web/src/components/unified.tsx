@@ -80,9 +80,9 @@ function Row({ c, state, now, active, hide, onClick, onArchive }: { c: CardView;
   );
 }
 
-function Pill({ on, onClick, children, title }: { on: boolean; onClick: () => void; children: React.ReactNode; title?: string }) {
+function Pill({ on, onClick, children, title, ...data }: { on: boolean; onClick: () => void; children: React.ReactNode; title?: string; [data: `data-${string}`]: boolean | undefined }) {
   return (
-    <button onClick={onClick} title={title} aria-pressed={on} className={`flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] ${on ? "bg-ink text-ground" : "border border-line text-muted hover:text-ink"}`}>
+    <button onClick={onClick} title={title} aria-pressed={on} {...data} className={`flex h-7 shrink-0 items-center gap-1.5 rounded-full px-2.5 text-[13px] ${on ? "bg-ink text-ground" : "border border-line text-muted hover:text-ink"}`}>
       {children}
     </button>
   );
@@ -135,10 +135,17 @@ export function UnifiedInbox({
 
   const local = merge(extra, query.trim() ? { q: query.trim() } : {});
   const filter = merge(view.filter, local);
-  const list = useMemo(
-    () => state.chats.filter((c) => (view.archived ? c.meta.archived : !c.meta.archived && !c.meta.snoozed) && matchesFilter(c, filter)).sort((a, b) => lastOf(b).occurredAt - lastOf(a).occurredAt),
-    [state.chats, view.archived, filter],
-  );
+  // With "Unread" on, a chat read here stays in the list until the filter goes off: otherwise opening the
+  // first chat marks it read, it leaves, the next one opens, and the whole list empties in seconds.
+  const keep = useRef(new Set<string>());
+  if (!filter.unread) keep.current.clear();
+  const list = useMemo(() => {
+    const out = state.chats.filter(
+      (c) => (view.archived ? c.meta.archived : !c.meta.archived && !c.meta.snoozed) && matchesFilter(keep.current.has(c.person.id) ? { ...c, meta: { ...c.meta, unread: true } } : c, filter),
+    );
+    if (filter.unread) for (const c of out) keep.current.add(c.person.id);
+    return out.sort((a, b) => lastOf(b).occurredAt - lastOf(a).occurredAt);
+  }, [state.chats, view.archived, filter]);
   const selected = state.chats.find((c) => c.person.id === selectedId) ?? (mobile ? undefined : list[0]);
   const idx = selected ? list.indexOf(selected) : -1;
 
@@ -209,6 +216,7 @@ export function UnifiedInbox({
         {mobile && <button onClick={onMenu} className="-ml-1 mr-1 rounded-lg p-1.5 text-muted" aria-label="Menu"><Icon name="menu" size={18} /></button>}
         <span className="tabular mr-1.5 text-[15px] font-semibold text-muted">{list.length}</span>
         <h1 className="flex-1 truncate text-[15px] font-semibold" data-list-title>{view.title}</h1>
+        {!view.filter.unread && <Pill on={!!filter.unread} onClick={() => toggle("unread")} title="Only unread chats" data-unread-toggle>Unread</Pill>}
         <button onClick={() => setFiltering(!filtering)} className={`rounded-lg p-1.5 hover:text-ink ${showFilters ? "text-ink" : "text-muted"}`} title="Filter" aria-label="Filter" aria-pressed={showFilters} data-filter-toggle><Icon name="sliders" size={16} /></button>
       </div>
       {(searching || query) && (
@@ -219,7 +227,6 @@ export function UnifiedInbox({
       )}
       {showFilters && (
       <div className="relative mt-2 flex items-center gap-1.5 overflow-x-auto pb-0.5 [scrollbar-width:none]" data-filters>
-        <Pill on={!!filter.unread} onClick={() => toggle("unread")}>Unread</Pill>
         {!view.filter.needsReply && <Pill on={!!filter.needsReply} onClick={() => toggle("needsReply")}>Needs reply</Pill>}
         <Pill on={!!filter.notWatched} onClick={() => toggle("notWatched")}>No AI</Pill>
         {apps.length > 1 && !view.filter.channels?.length && (
