@@ -16,7 +16,7 @@ pub enum Mode {
 pub struct Config {
     pub mode: Option<Mode>,
     pub server_url: Option<String>,
-    /// Local inbox: nothing is sent while on (the server image's DRY_RUN).
+    /// Local inbox: nothing is sent while on (the server image's DRY_RUN). Off at first: Send sends.
     pub test_mode: bool,
     /// Start at login was turned on once already (afterwards the owner's choice in the tray stands).
     pub autostart_offered: bool,
@@ -24,7 +24,7 @@ pub struct Config {
 
 impl Default for Config {
     fn default() -> Self {
-        Config { mode: None, server_url: None, test_mode: true, autostart_offered: false }
+        Config { mode: None, server_url: None, test_mode: false, autostart_offered: false }
     }
 }
 
@@ -81,8 +81,8 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("imprint-cfg-{}", std::process::id()));
         let p = config_path(dir.clone());
         assert_eq!(Config::load(&p).mode, None);
-        assert!(Config::load(&p).test_mode);
-        let c = Config { mode: Some(Mode::Server), server_url: Some("https://x".into()), test_mode: false, autostart_offered: true };
+        assert!(!Config::load(&p).test_mode);
+        let c = Config { mode: Some(Mode::Server), server_url: Some("https://x".into()), test_mode: true, autostart_offered: true };
         c.save(&p).unwrap();
         assert_eq!(Config::load(&p).mode, Some(Mode::Server));
         std::fs::write(&p, "{not json").unwrap();
