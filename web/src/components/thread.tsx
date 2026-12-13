@@ -363,7 +363,7 @@ export function Thread({
         <button
           onClick={() => act(`/api/people/${person.id}/${card.meta.notWatched ? "watch" : "unwatch"}`)}
           className={`rounded-lg px-2 py-1 text-[12px] hover:bg-sunk hover:text-ink ${card.meta.notWatched ? "text-ink" : "text-faint"}`}
-          title={card.meta.notWatched ? `Not watched${card.meta.mutedRemote && !card.meta.watch ? " (muted on WhatsApp)" : ""}: no AI works on this conversation. Click to let Imprint watch it.` : "Watched: Imprint sorts it and prepares drafts. Click to turn AI off for this conversation."}
+          title={card.meta.notWatched ? `Not watched${card.meta.mutedRemote && !card.meta.watch ? " (muted on WhatsApp)" : ""}: no AI works on this conversation. Click to let AInbox watch it.` : "Watched: AInbox sorts it and prepares drafts. Click to turn AI off for this conversation."}
           aria-pressed={card.meta.notWatched}
           data-watch-toggle
         >
@@ -514,7 +514,7 @@ export function Thread({
               disabled={!!running}
               className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-full ${menu ? "bg-sunk text-ink" : "text-muted hover:bg-sunk hover:text-ink"} disabled:opacity-50`}
               title="Draft reply, catch me up, loose ends (⌥)"
-              aria-label="Imprint: draft reply, catch me up, loose ends"
+              aria-label="AInbox: draft reply, catch me up, loose ends"
               aria-haspopup="menu"
               aria-expanded={menu}
               data-assist-button

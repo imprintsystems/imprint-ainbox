@@ -57,7 +57,7 @@ const TASKS: { task: Task; title: string; what: string; options: Option[] }[] = 
   {
     task: "embeddings",
     title: "Embeddings",
-    what: "Turns each email into numbers so Imprint can learn your Gmail labels.",
+    what: "Turns each email into numbers so AInbox can learn your Gmail labels.",
     options: [
       { kind: "off", name: "Off (no learned labels)", fields: [], where: "No learned labels." },
       { kind: "tei", name: "text-embeddings-inference", fields: ["url"], where: "Your emails go to the server at this address, nowhere else.", placeholder: { url: "http://192.168.1.20:8090" } },

@@ -17,9 +17,9 @@ export function daemonKnown(): boolean | null {
 export async function daemonUrl(): Promise<string | null> {
   const cached = g.__imprintDaemon;
   if (cached && Date.now() - cached.at < 60_000) return cached.url;
-  const candidates = process.env.IMPRINT_DAEMON_URL ? [process.env.IMPRINT_DAEMON_URL.replace(/\/$/, "")] : PORTS.map((p) => `http://127.0.0.1:${p}`);
+  const candidates = process.env.AINBOX_IMPRINT_DAEMON_URL ? [process.env.AINBOX_IMPRINT_DAEMON_URL.replace(/\/$/, "")] : PORTS.map((p) => `http://127.0.0.1:${p}`);
   let url: string | null = null;
-  if (process.env.IMPRINT_DAEMON !== "off")
+  if (process.env.AINBOX_IMPRINT_DAEMON !== "off")
     for (const c of candidates) {
       const h = (await getJson(`${c}/health`, undefined, 1500)) as { runtime?: string; status?: string } | null;
       if (h?.status === "ok") {

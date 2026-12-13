@@ -1,7 +1,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 
 process.env.DRY_RUN = "true";
-process.env.IMPRINT_TYPESAFE = "off";
+process.env.AINBOX_TYPESAFE = "off";
 const { buildApp } = await import("@/server");
 const { liveStore, replaceStore } = await import("@/db/store");
 const { ingest } = await import("@/engine/stitcher");
@@ -39,7 +39,7 @@ afterAll(() => app.close());
 describe("MCP for the owner's agents", () => {
   it("initializes and offers read and draft tools only", async () => {
     const init = await rpc("initialize", { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "test", version: "1" } });
-    expect(init.serverInfo.name).toBe("imprint-inbox");
+    expect(init.serverInfo.name).toBe("ainbox");
     const tools = (await rpc("tools/list")).tools.map((t: { name: string }) => t.name).sort();
     expect(tools).toEqual(["draft_reply", "needs_you", "open_promises", "read_conversation", "search_chats"]);
     expect(tools.join(" ")).not.toMatch(/send|approve|archive|delete/);

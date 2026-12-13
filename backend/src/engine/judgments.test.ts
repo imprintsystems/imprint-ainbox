@@ -159,11 +159,11 @@ describe("sorting with judgments, decided in code", () => {
   it("sorts again after the sorter is switched (mock answers are not kept for the real one)", async () => {
     const ask = vi.fn(answers({ asks: 0.9 }));
     const p = chat("Tom Weber", { email: "tom@acme.vc" }, [["in", "Would you co-invest?", 2]], "gmail");
-    vi.stubEnv("IMPRINT_TYPESAFE", "mock");
+    vi.stubEnv("AINBOX_TYPESAFE", "mock");
     await judge(store, p, ask);
     await judge(store, p, ask);
     expect(ask).toHaveBeenCalledTimes(1);
-    vi.stubEnv("IMPRINT_TYPESAFE", "local");
+    vi.stubEnv("AINBOX_TYPESAFE", "local");
     vi.stubEnv("LLM_URL", "http://llm.test");
     await judge(store, p, ask);
     expect(ask).toHaveBeenCalledTimes(2);

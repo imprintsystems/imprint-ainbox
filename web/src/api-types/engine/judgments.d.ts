@@ -19,7 +19,7 @@ export interface Judgment {
     raw: Record<string, number>;
     /** "patterns": TypeSafe was not asked because the patterns were confident (asks.ts, confidentRead). */
     by?: "typesafe" | "patterns";
-    /** Which sorter was on (IMPRINT_TYPESAFE) when this was made: switching sorter sorts again. */
+    /** Which sorter was on (AINBOX_TYPESAFE) when this was made: switching sorter sorts again. */
     mode?: "live" | "local" | "mock" | "off";
 }
 type Answer = {
@@ -63,7 +63,7 @@ export declare function localPrompt(body: TypeSafeRequest): {
     user: string;
 };
 export declare function readLocal(body: TypeSafeRequest, text: string): Record<string, Answer>;
-/** Your own server answers instead of TypeSafe (IMPRINT_TYPESAFE=local). */
+/** Your own server answers instead of TypeSafe (AINBOX_TYPESAFE=local). */
 export declare const localAsk: Ask;
 export declare function lastTypeSafeRequest(): {
     at: number;

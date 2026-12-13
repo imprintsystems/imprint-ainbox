@@ -4,7 +4,7 @@ import nodemailer from "nodemailer";
 import type { ServerRow } from "@/db/gmail-db";
 import { LoginRefused, type Credentials } from "./imap";
 
-const insecureTls = () => process.env.IMPRINT_MAIL_INSECURE_TLS === "true";
+const insecureTls = () => process.env.AINBOX_MAIL_INSECURE_TLS === "true";
 
 export function smtpTransport(server: ServerRow, cred: Credentials) {
   return nodemailer.createTransport({

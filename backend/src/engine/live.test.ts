@@ -29,7 +29,7 @@ vi.mock("@/integrations/imprint", () => ({
 
 const dir = mkdtempSync(join(tmpdir(), "imprint-inbox-test-"));
 process.env.DATA_DIR = dir;
-process.env.IMPRINT_OWNER_NAME = "Erik";
+process.env.AINBOX_OWNER_NAME = "Erik";
 process.env.DRY_RUN = "true";
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
 

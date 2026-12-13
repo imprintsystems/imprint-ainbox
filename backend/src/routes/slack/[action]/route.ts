@@ -30,7 +30,7 @@ function back(req: Request, query: string) {
 function page(ok: boolean, text: string) {
   const esc = text.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]!);
   return new Response(
-    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Imprint</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0b;color:#f2f2f0;font:16px/1.5 -apple-system,system-ui,sans-serif;text-align:center"><div style="max-width:360px;padding:24px"><h1 style="font-size:20px;margin:0 0 8px">${ok ? "Slack is connected" : "Slack isn't connected"}</h1><p style="color:#a3a3ab;margin:0">${esc}</p></div></body>`,
+    `<!doctype html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>AInbox</title><body style="margin:0;min-height:100vh;display:flex;align-items:center;justify-content:center;background:#0a0a0b;color:#f2f2f0;font:16px/1.5 -apple-system,system-ui,sans-serif;text-align:center"><div style="max-width:360px;padding:24px"><h1 style="font-size:20px;margin:0 0 8px">${ok ? "Slack is connected" : "Slack isn't connected"}</h1><p style="color:#a3a3ab;margin:0">${esc}</p></div></body>`,
     { status: ok ? 200 : 400, headers: { "content-type": "text/html; charset=utf-8" } },
   );
 }
@@ -54,11 +54,11 @@ export async function GET(req: Request, ctx: { params: Promise<{ action: string 
     const relay = slackViaRelay();
     if (!code) {
       const why = url.searchParams.get("error") === "access_denied" ? "Slack sign-in was cancelled" : "Slack didn't finish the sign-in";
-      return relay ? page(false, `${why}. Try again from Imprint.`) : back(req, `slack_error=${encodeURIComponent(why)}`);
+      return relay ? page(false, `${why}. Try again from AInbox.`) : back(req, `slack_error=${encodeURIComponent(why)}`);
     }
     try {
       const team = await finish(code, state);
-      return relay ? page(true, `${team} is connected. You can close this tab and go back to Imprint.`) : back(req, "slack=connected");
+      return relay ? page(true, `${team} is connected. You can close this tab and go back to AInbox.`) : back(req, "slack=connected");
     } catch (err) {
       const why = err instanceof Error ? err.message : String(err);
       return relay ? page(false, why) : back(req, `slack_error=${encodeURIComponent(why)}`);

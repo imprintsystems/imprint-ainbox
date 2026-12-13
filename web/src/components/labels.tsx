@@ -65,7 +65,7 @@ export function LabelChips({ id, shown, all, change, mine, mobile, quiet }: { id
           <button
             onClick={() => setMenu(menu === l.id ? null : l.id)}
             className={`rounded-full px-2 py-1 text-[11px] ${l.auto ? "border border-dashed border-line text-muted" : "bg-sunk text-ink/80"}`}
-            title={l.auto ? "Labelled by Imprint. Tap to remove." : "Tap to remove"}
+            title={l.auto ? "Labelled by AInbox. Tap to remove." : "Tap to remove"}
             data-label={l.name}
           >
             {l.name}

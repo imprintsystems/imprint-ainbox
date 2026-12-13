@@ -18,7 +18,7 @@ export function PhoneAlert({ alerts, onChanged }: { alerts: Alert[]; onChanged: 
     // Only for a wrong code that arrives while the app is open, not for old ones at start.
     if (first && Date.now() - newest > 60_000) return;
     if (typeof Notification === "undefined") return;
-    const show = () => new Notification("Imprint: wrong pairing code", { body: `${alerts[0].label} typed a wrong code to reach your inbox.` });
+    const show = () => new Notification("AInbox: wrong pairing code", { body: `${alerts[0].label} typed a wrong code to reach your inbox.` });
     if (Notification.permission === "granted") show();
     else if (Notification.permission !== "denied") void Notification.requestPermission().then((p) => p === "granted" && show());
   }, [newest, alerts]);

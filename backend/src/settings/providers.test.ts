@@ -21,7 +21,7 @@ const { complete, drafter } = await import("@/integrations/claude");
 const { typesafeMode } = await import("@/engine/judgments");
 const { embed } = await import("@/labels/embed");
 
-const KEYS = ["LLM_URL", "LLM_API_KEY", "LLM_MODEL", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY", "IMPRINT_DRAFTS", "IMPRINT_TYPESAFE", "IMPRINT_CLAUDE", "EMBEDDINGS_URL"];
+const KEYS = ["LLM_URL", "LLM_API_KEY", "LLM_MODEL", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY", "AINBOX_DRAFTS", "AINBOX_TYPESAFE", "AINBOX_CLAUDE", "EMBEDDINGS_URL"];
 const setEnv = (env: Record<string, string>) => {
   for (const k of KEYS) delete process.env[k];
   Object.assign(process.env, env);

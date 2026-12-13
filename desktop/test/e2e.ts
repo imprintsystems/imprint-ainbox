@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 const here = join(import.meta.dirname, "..");
-const bin = join(here, "src-tauri", "target", process.env.AINBOX_DESKTOP_PROFILE ?? "debug", "imprint-inbox");
+const bin = join(here, "src-tauri", "target", process.env.AINBOX_DESKTOP_PROFILE ?? "debug", "ainbox");
 const runtime = join(here, "src-tauri", "runtime");
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 let failures = 0;
@@ -40,7 +40,7 @@ const alive = (pid: number) => {
 
 function launch(dirs: { config: string; data: string }, env: Record<string, string> = {}): ChildProcess {
   return spawn("xvfb-run", ["-a", bin], {
-    env: { ...process.env, IMPRINT_DESKTOP_CONFIG_DIR: dirs.config, IMPRINT_DESKTOP_DATA_DIR: dirs.data, IMPRINT_DESKTOP_RUNTIME: runtime, IMPRINT_DESKTOP_NO_AUTOSTART: "1", ...env },
+    env: { ...process.env, AINBOX_DESKTOP_CONFIG_DIR: dirs.config, AINBOX_DESKTOP_DATA_DIR: dirs.data, AINBOX_DESKTOP_RUNTIME: runtime, AINBOX_DESKTOP_NO_AUTOSTART: "1", ...env },
     stdio: "ignore",
     detached: true,
   });
@@ -79,7 +79,7 @@ async function runItHere() {
   const dirs = { config: join(root, "config"), data: join(root, "data") };
   let app: ChildProcess | undefined;
   try {
-    app = launch(dirs, { IMPRINT_DESKTOP_CHOICE: "local" });
+    app = launch(dirs, { AINBOX_DESKTOP_CHOICE: "local" });
     const info = await until("the inbox to start", async () => {
       const i = runtimeInfo(dirs.data);
       return i && (await get(i.port, "/health")) === 200 ? i : undefined;
@@ -138,7 +138,7 @@ async function myServer() {
   execFileSync("docker", ["run", "-d", "--name", name, "-p", `127.0.0.1:${port}:8080`, image], { stdio: "ignore" });
   try {
     await until("the server", async () => (await get(port, "/health")) === 200);
-    const app = launch({ config: join(root, "config"), data: join(root, "data") }, { IMPRINT_DESKTOP_CHOICE: `server=http://127.0.0.1:${port}` });
+    const app = launch({ config: join(root, "config"), data: join(root, "data") }, { AINBOX_DESKTOP_CHOICE: `server=http://127.0.0.1:${port}` });
     try {
       const seen = await until("the window to load the server's app", () => execFileSync("docker", ["logs", name], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] }).includes('"url":"/me"'), 60_000);
       check("my server: the window shows the server's inbox (its sign-in)", !!seen);

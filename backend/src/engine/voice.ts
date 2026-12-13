@@ -1,5 +1,5 @@
 // How the owner writes, from their own sent messages in this inbox: the style examples a draft gets when
-// the Imprint daemon on the owner's Mac isn't there (the hosted inbox runs with IMPRINT_DAEMON=off).
+// the Imprint daemon on the owner's Mac isn't there (the hosted inbox runs with AINBOX_IMPRINT_DAEMON=off).
 // Same kind of message (emails for an email, chat messages for a chat), same side of life (work examples
 // never shape a personal draft and the other way round), this person's older messages first.
 import type { WritingContext } from "@/integrations/imprint";

@@ -3,7 +3,7 @@ name = "ainbox-desktop"
 version = "0.1.0"
 edition = "2021"
 license = "AGPL-3.0-only"
-description = "Ainbox on your computer: the inbox window, and everything it needs running in the background"
+description = "AInbox on your computer: the inbox window, and everything it needs running in the background"
 
 [[bin]]
 name = "ainbox"

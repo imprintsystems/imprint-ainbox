@@ -3,7 +3,7 @@ import type { Snapshot } from "@/engine/view";
 export type ApiResult = { state: Snapshot; error?: string; learned?: string | null; payload?: unknown; outcomes?: string[] };
 
 /** 401 when the session ended, 403 + mustChange while the login is still admin/admin: the shell (root.tsx) takes over. */
-export const SIGNED_OUT = "imprint:signed-out";
+export const SIGNED_OUT = "ainbox:signed-out";
 
 async function check(res: Response) {
   if (res.status === 401) {
@@ -41,7 +41,7 @@ export interface Me {
 export async function getMe(): Promise<Me | null> {
   const res = await fetch("/me", { cache: "no-store" });
   if (res.status === 401) return null;
-  if (!res.ok) throw new Error(`Imprint is not reachable (${res.status})`);
+  if (!res.ok) throw new Error(`AInbox is not reachable (${res.status})`);
   return res.json();
 }
 

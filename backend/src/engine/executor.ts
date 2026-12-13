@@ -652,7 +652,7 @@ export function adaptForChannel(text: string, channel: OwnChannel, firstName: st
 }
 
 export async function handOff(store: Store, person: Person, instruction: string) {
-  if (!instruction.trim()) throw new Error("Say what Imprint should do");
+  if (!instruction.trim()) throw new Error("Say what AInbox should do");
   const existing = store.loops.find((l) => l.personId === person.id && ACTIVE_STATES.includes(l.state));
   const msg = existing && artifactsOf(store, existing).find((a) => isMessage(a) && !a.executedAt);
   if (existing && msg) {

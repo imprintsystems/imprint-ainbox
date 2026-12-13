@@ -98,7 +98,7 @@ export function failInterruptedSends(store: Store) {
   for (const s of store.gmailSends ?? [])
     if (s.state === "pending" || s.state === "sending") {
       s.state = "failed";
-      s.error = "Not sent: Imprint restarted before sending. It's still in your Drafts.";
+      s.error = "Not sent: AInbox restarted before sending. It's still in your Drafts.";
       reopen(store, s);
     }
 }

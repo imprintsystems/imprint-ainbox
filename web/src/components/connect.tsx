@@ -116,7 +116,7 @@ export function ChatConnect({ ch, state, act }: { ch: Ch; state: Snapshot; act: 
         <button disabled={busy || !curl.trim()} onClick={() => void run("start", { curl })} className="rounded-full bg-ink px-3.5 py-1.5 text-[13px] font-medium text-ground disabled:opacity-50">{busy ? "Connecting…" : "Connect"}</button>
         <button onClick={() => setOpen(false)} className="text-[12px] text-faint hover:text-ink">Cancel</button>
       </div>
-      <p className="mt-2 text-[11px] text-faint">This hands your LinkedIn sign-in to your own Imprint inbox. LinkedIn's terms don't allow outside apps; your account carries that risk.</p>
+      <p className="mt-2 text-[11px] text-faint">This hands your LinkedIn sign-in to your own AInbox. LinkedIn's terms don't allow outside apps; your account carries that risk.</p>
     </div>
   );
 }

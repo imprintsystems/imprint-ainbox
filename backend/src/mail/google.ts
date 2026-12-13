@@ -11,7 +11,7 @@ export const GOOGLE_MAIL_SCOPE = "https://mail.google.com/";
 const SCOPES = ["openid", "email", GOOGLE_MAIL_SCOPE];
 
 function google() {
-  const mock = process.env.IMPRINT_GOOGLE_MOCK;
+  const mock = process.env.AINBOX_GOOGLE_MOCK;
   return {
     auth: mock ? `${mock}/o/oauth2/v2/auth` : "https://accounts.google.com/o/oauth2/v2/auth",
     token: mock ? `${mock}/token` : "https://oauth2.googleapis.com/token",
@@ -88,8 +88,8 @@ export async function finishGoogleSignIn(store: Store, code: string, state: stri
   g.__googleAuth!.delete(state);
   const t = await tokenRequest({ code, redirect_uri: p.redirectUri, grant_type: "authorization_code", code_verifier: p.verifier });
   if (t.error || !t.access_token) throw new Error(`Google sign-in failed (${t.error})`);
-  if (!(t.scope ?? "").split(" ").includes(GOOGLE_MAIL_SCOPE)) throw new Error("Imprint needs the box that lets it read, send and delete your Gmail. Try again and tick it.");
-  if (!t.refresh_token) throw new Error("Google didn't keep the sign-in. Remove Imprint under myaccount.google.com/connections and try again.");
+  if (!(t.scope ?? "").split(" ").includes(GOOGLE_MAIL_SCOPE)) throw new Error("AInbox needs the box that lets it read, send and delete your Gmail. Try again and tick it.");
+  if (!t.refresh_token) throw new Error("Google didn't keep the sign-in. Remove AInbox under myaccount.google.com/connections and try again.");
   const email = emailOf(t.id_token);
   if (!email) throw new Error("Google didn't say which address signed in");
   upsertAccount({

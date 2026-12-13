@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 
-// The real mock driver (IMPRINT_CLAUDE=mock), as the browser test runs it: a rough note comes back written out, its points kept.
+// The real mock driver (AINBOX_CLAUDE=mock), as the browser test runs it: a rough note comes back written out, its points kept.
 vi.mock("@/integrations/imprint", () => ({
   daemonKnown: () => false,
   daemonUrl: async () => null,
@@ -15,7 +15,7 @@ const { assist } = await import("./assist");
 
 describe("Draft reply with a rough note (mock driver)", () => {
   it("keeps every point of the note, and drafts as before when the box is empty", async () => {
-    vi.stubEnv("IMPRINT_CLAUDE", "mock");
+    vi.stubEnv("AINBOX_CLAUDE", "mock");
     const store = emptyStore();
     ingest(store, { channel: "whatsapp", direction: "inbound", externalId: "m1", occurredAt: Date.now() - 60_000, text: "Passt Donnerstag? Und schickst du mir die Zahlen?", from: { name: "Jonas Weber", phone: "+41790000002" } });
     const p = store.people.find((x) => x.displayName === "Jonas Weber")!;

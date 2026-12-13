@@ -47,7 +47,7 @@ export function Sidebar({ state, view, setView, onSearch, onCollapse, onSample }
         ))}
         {state.live && state.gmail.connected && <Item active={view.kind === "newsletters"} onClick={() => setView({ kind: "newsletters" })} icon="layers" label="Newsletters" muted />}
 
-        <p className="px-2.5 pb-1 pt-4 text-[12px] text-faint">Imprint</p>
+        <p className="px-2.5 pb-1 pt-4 text-[12px] text-faint">AInbox</p>
         <Item active={view.kind === "jobs"} onClick={() => setView({ kind: "jobs" })} icon="jobs" label="Jobs" count={jobsNeedYou} />
         <Item active={view.kind === "memory"} onClick={() => setView({ kind: "memory" })} icon="memory" label="Memory" />
 

@@ -47,7 +47,7 @@ export function ensureLivePatterns(store: Store) {
 export function liveStore(): Store {
   const store = emptyStore();
   store.onboarded = true;
-  store.owner = { name: process.env.IMPRINT_OWNER_NAME ?? "", email: process.env.IMPRINT_OWNER_EMAIL ?? "", company: "", profileMd: "" };
+  store.owner = { name: process.env.AINBOX_OWNER_NAME ?? "", email: process.env.AINBOX_OWNER_EMAIL ?? "", company: "", profileMd: "" };
   store.followups = [];
   ensureLivePatterns(store);
   return store;

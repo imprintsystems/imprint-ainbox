@@ -188,7 +188,7 @@ describe("demo routes (/api/debug resets the whole inbox)", () => {
     expect(sample).not.toBe(404);
   });
 
-  it("are there with IMPRINT_DEBUG_ROUTES", async () => {
+  it("are there with AINBOX_DEBUG_ROUTES", async () => {
     const [debug, webhooks] = await on(true);
     expect(debug).not.toBe(404);
     expect(webhooks).not.toBe(404);

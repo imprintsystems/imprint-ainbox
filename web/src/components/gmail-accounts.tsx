@@ -71,7 +71,7 @@ function AccountRow({ a, gmail }: { a: Account; gmail: Gmail }) {
           )
         ) : confirm ? (
           <span className="flex items-center gap-2 text-[12px]">
-            <span className="text-muted">Remove this account and its mail from Imprint?</span>
+            <span className="text-muted">Remove this account and its mail from AInbox?</span>
             <button onClick={disconnect} disabled={busy} className="rounded-full bg-ink px-3 py-1.5 text-ground disabled:opacity-40">
               {busy ? "Removing…" : "Remove"}
             </button>

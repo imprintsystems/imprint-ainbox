@@ -179,8 +179,8 @@ describe("new mail", () => {
   });
 
   it("an unsure case goes to jev, who decides", async () => {
-    process.env.IMPRINT_LABEL_APPLY = "0.999";
-    process.env.IMPRINT_LABEL_UNSURE = "0.5";
+    process.env.AINBOX_LABEL_APPLY = "0.999";
+    process.env.AINBOX_LABEL_UNSURE = "0.5";
     try {
       const inv = mail("Invoices for March", "Your invoice is attached, payment due in 30 days.", 1);
       gdb.saveMessages([inv]);
@@ -189,8 +189,8 @@ describe("new mail", () => {
       expect(got[inv.id]).toEqual(["Label_inv"]);
       expect(ldb.wasAutoLabelled(ACC, inv.id)).toBe(true);
     } finally {
-      delete process.env.IMPRINT_LABEL_APPLY;
-      delete process.env.IMPRINT_LABEL_UNSURE;
+      delete process.env.AINBOX_LABEL_APPLY;
+      delete process.env.AINBOX_LABEL_UNSURE;
     }
   });
 

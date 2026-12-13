@@ -1,4 +1,4 @@
-# Imprint inbox (self-hosted)
+# AInbox (self-hosted)
 
 One inbox for WhatsApp, LinkedIn, Gmail and Slack that learns how you work and has replies ready. Nothing goes out until you press Send. It runs on your own machine. The only outside services it talks to are the apps you connect and the models you choose.
 
@@ -7,7 +7,7 @@ One inbox for WhatsApp, LinkedIn, Gmail and Slack that learns how you work and h
 On a Linux server or computer with Docker (and its Compose plugin: `curl -fsSL https://get.docker.com | sh` installs both). It needs about 2 GiB of memory during the first WhatsApp import, then about 650 MiB.
 
 ```sh
-mkdir imprint-inbox && cd imprint-inbox
+mkdir ainbox && cd ainbox
 curl -fsSLO https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/compose.yaml
 curl -fsSL https://raw.githubusercontent.com/imprintsystems/imprint-ainbox/main/.env.example -o .env
 nano .env              # optional: the port (AINBOX_PORT, 8080), and every other setting explained
@@ -18,7 +18,7 @@ Open http://<server ip>:8080 (or the port you chose) and sign in with **admin** 
 
 That address is plain HTTP: your password and messages cross the network unencrypted. Fine at home or over a VPN; for the open internet, use HTTPS (below).
 
-Everything Imprint keeps is in `./data` in that folder (chats, drafts, what it learned, your sign-ins to each app). Back it up to keep it; delete it to start over.
+Everything AInbox keeps is in `./data` in that folder (chats, drafts, what it learned, your sign-ins to each app). Back it up to keep it; delete it to start over.
 
 | To | Run, in that folder |
 |-|-|
@@ -27,7 +27,7 @@ Everything Imprint keeps is in `./data` in that folder (chats, drafts, what it l
 | Stop / start again | `docker compose down` / `docker compose up -d` |
 | Apply a change in `.env` | `docker compose up -d` |
 
-**Sending is off at first** (`DRY_RUN=true` in `.env`): replies stay in Imprint so you can see what it would do. Set `DRY_RUN=false` and run `docker compose up -d` when you trust it.
+**Sending is off at first** (`DRY_RUN=true` in `.env`): replies stay in AInbox so you can see what it would do. Set `DRY_RUN=false` and run `docker compose up -d` when you trust it.
 
 ### HTTPS with your own domain
 
@@ -54,7 +54,7 @@ Or build the image yourself from this repository: `docker build -t ghcr.io/impri
 
 The desktop app, **Ainbox** ([desktop/](desktop/)), runs the same inbox in the background on your computer (Linux, Mac with Apple Silicon): open it, choose "Run it on this computer", connect your apps. Keep it running to get your messages; closing the window keeps it in the tray. It can also simply show your own server's inbox ("I have a server").
 
-**From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose a **6-digit code**. Then open inbox.imprintsystems.ai on the phone, sign in, type the code once. The computer checks it (one try every 30 seconds) and warns you of every wrong one, here and by mail. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
+**From your phone**: in the app, Memory → Account → **Your phone** → Turn on: sign in with Google (an account on our relay service), choose a **6-digit code**. Then open ainbox.imprintsystems.ai on the phone, sign in, type the code once. The computer checks it (one try every 30 seconds) and warns you of every wrong one, here and by mail. Everything between the phone and the computer is end-to-end encrypted with a key only they hold ([remote/](remote/)); our relay passes it along without being able to read it. The computer has to be on. One computer per account for now.
 
 ## What's inside
 
@@ -67,15 +67,15 @@ One container, four programs, started and watched by `boot`:
 | mautrix-linkedin | LinkedIn, with your browser's cookies | 127.0.0.1:29341 (inside only) |
 | backend | the inbox engine, the web app, `/mcp` | 0.0.0.0:8080 |
 
-Everything is stored in `/data`: chats, drafts, what Imprint learned, your sign-ins to each app, model settings. Back up that folder to keep it; delete it to start over. A heavy account (hundreds of WhatsApp chats) uses about 650 MiB of memory once running, 2+ GiB during the first import, and about 1 GB of disk, plus your mail.
+Everything is stored in `/data`: chats, drafts, what AInbox learned, your sign-ins to each app, model settings. Back up that folder to keep it; delete it to start over. A heavy account (hundreds of WhatsApp chats) uses about 650 MiB of memory once running, 2+ GiB during the first import, and about 1 GB of disk, plus your mail.
 
 ## Mail
 
-Memory → Connected → **Add a mail account**, like Thunderbird: your address and password. Imprint looks up the server settings (your provider's own settings file, then Thunderbird's public database with only your domain, then your domain's mail server, then a guess) and logs in over IMAP and SMTP before saving anything. You can always type the settings yourself.
+Memory → Connected → **Add a mail account**, like Thunderbird: your address and password. AInbox looks up the server settings (your provider's own settings file, then Thunderbird's public database with only your domain, then your domain's mail server, then a guess) and logs in over IMAP and SMTP before saving anything. You can always type the settings yourself.
 
 - **Gmail** needs an [app password](https://myaccount.google.com/apppasswords) (2-Step Verification on), not your normal password. Or, if you set up your own Google OAuth client (`GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`), "Sign in with Google".
 - Everything is read: Gmail's All Mail, or every folder but Trash, Spam and Drafts elsewhere. The last 14 days become conversations; older mail is imported in the background (text only) for "Show earlier mail", Newsletters and learned labels.
-- New mail arrives within seconds (the server tells Imprint).
+- New mail arrives within seconds (the server tells AInbox).
 - Replies are saved in the account's Drafts, so you see them in your other mail apps. **Send** waits 5 seconds (Undo), then goes out over SMTP from that account, with a copy in Sent.
 - Learned labels work on Gmail only for now, written back as Gmail labels.
 - Outlook / Microsoft 365 isn't supported yet (it needs Microsoft sign-in).
@@ -101,7 +101,7 @@ Memory → **Models** picks who does each job. Each is chosen on its own and eac
 Memory → Account → **New access key** gives you a line to run once:
 
 ```sh
-claude mcp add --transport http imprint https://inbox.example.org/mcp --header "Authorization: Bearer imp_..."
+claude mcp add --transport http ainbox https://inbox.example.org/mcp --header "Authorization: Bearer imp_..."
 ```
 
 Your agent can then read the inbox and prepare drafts. It can't send anything: every draft waits for you.

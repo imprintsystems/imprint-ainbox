@@ -14,7 +14,7 @@ const { complete, drafter } = await import("./claude");
 const { localAsk, localPrompt, readLocal, typesafeMode } = await import("@/engine/judgments");
 const { stripThinking } = await import("./llm");
 
-const KEYS = ["LLM_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_THINKING", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY", "IMPRINT_DRAFTS", "IMPRINT_TYPESAFE", "IMPRINT_CLAUDE"];
+const KEYS = ["LLM_URL", "LLM_API_KEY", "LLM_MODEL", "LLM_THINKING", "ANTHROPIC_API_KEY", "TYPESAFE_API_KEY", "AINBOX_DRAFTS", "AINBOX_TYPESAFE", "AINBOX_CLAUDE"];
 const set = (env: Record<string, string>) => {
   for (const k of KEYS) delete process.env[k];
   Object.assign(process.env, env);
@@ -30,11 +30,11 @@ describe("the switches", () => {
     expect(drafter()).toBe("local");
     set({ LLM_URL: "http://10.0.0.1:8080", ANTHROPIC_API_KEY: "sk" });
     expect(drafter()).toBe("api");
-    set({ LLM_URL: "http://10.0.0.1:8080", ANTHROPIC_API_KEY: "sk", IMPRINT_DRAFTS: "local" });
+    set({ LLM_URL: "http://10.0.0.1:8080", ANTHROPIC_API_KEY: "sk", AINBOX_DRAFTS: "local" });
     expect(drafter()).toBe("local");
-    set({ LLM_URL: "http://10.0.0.1:8080", IMPRINT_DRAFTS: "anthropic" });
+    set({ LLM_URL: "http://10.0.0.1:8080", AINBOX_DRAFTS: "anthropic" });
     expect(drafter()).toBe("off");
-    set({ IMPRINT_DRAFTS: "local" });
+    set({ AINBOX_DRAFTS: "local" });
     expect(drafter()).toBe("off");
     set({});
     expect(drafter()).toBe("off");
@@ -45,9 +45,9 @@ describe("the switches", () => {
     expect(typesafeMode()).toBe("local");
     set({ LLM_URL: "http://10.0.0.1:8080", TYPESAFE_API_KEY: "ts" });
     expect(typesafeMode()).toBe("live");
-    set({ LLM_URL: "http://10.0.0.1:8080", TYPESAFE_API_KEY: "ts", IMPRINT_TYPESAFE: "local" });
+    set({ LLM_URL: "http://10.0.0.1:8080", TYPESAFE_API_KEY: "ts", AINBOX_TYPESAFE: "local" });
     expect(typesafeMode()).toBe("local");
-    set({ IMPRINT_TYPESAFE: "mock" });
+    set({ AINBOX_TYPESAFE: "mock" });
     expect(typesafeMode()).toBe("mock");
   });
 });

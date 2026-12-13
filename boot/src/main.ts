@@ -63,7 +63,7 @@ export function programs(l: Layout, registrationToken: string) {
         LINKEDIN_BRIDGE_URL: `http://127.0.0.1:${l.bridgePorts.linkedin}`,
         PORT: String(l.port),
         HOST: process.env.HOST ?? "0.0.0.0",
-        IMPRINT_DAEMON: process.env.IMPRINT_DAEMON ?? "off",
+        AINBOX_IMPRINT_DAEMON: process.env.AINBOX_IMPRINT_DAEMON ?? "off",
         ...(l.webDist ? { WEB_DIST: l.webDist } : {}),
       },
     },

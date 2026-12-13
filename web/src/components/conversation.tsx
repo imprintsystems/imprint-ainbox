@@ -488,7 +488,7 @@ export function Conversation({
             <div className="flex items-center gap-2 text-[14px]">
               <span className="text-muted"><Spinner size={13} /></span>
               <ImprintMark size={16} />
-              <span className="font-semibold">Imprint</span>
+              <span className="font-semibold">AInbox</span>
               <span className="text-muted">is drafting a reply</span>
             </div>
           </div>
@@ -507,7 +507,7 @@ export function Conversation({
             <div className="flex items-center gap-2 text-[14px]">
               <span className="text-muted"><Spinner size={13} /></span>
               <ImprintMark size={16} />
-              <span className="font-semibold">Imprint</span>
+              <span className="font-semibold">AInbox</span>
               <span className="text-muted">working</span>
               <span className="flex-1" />
               <button onClick={() => actions.person("takeback")} className="text-[13px] text-muted hover:text-ink">Take it back</button>
@@ -520,7 +520,7 @@ export function Conversation({
           <button onClick={() => setCardOpen(true)} className={`${inline ? "relative mx-auto my-3 w-fit" : "absolute left-1/2 top-3 z-10 -translate-x-1/2"} flex items-center gap-2 rounded-full border border-line bg-raised px-3.5 py-1.5 text-[13px] shadow-[0_6px_18px_rgba(0,0,0,0.5)]`}>
             <Check className="text-good" />
             <ImprintMark />
-            <span className="font-medium">Imprint</span>
+            <span className="font-medium">AInbox</span>
             <span className="text-muted">{used ? "Draft is in your message box" : loop.state === "needs_clarify" ? "Needs one answer" : "Done · show"}</span>
             <span className="text-faint">⌄</span>
           </button>
@@ -531,7 +531,7 @@ export function Conversation({
             <div className="flex items-center gap-2 text-[14px]">
               <Check className={loop.state === "needs_clarify" ? "text-warn" : "text-good"} />
               <ImprintMark size={16} />
-              <span className="font-semibold">Imprint</span>
+              <span className="font-semibold">AInbox</span>
               <span className="text-muted">{loop.state === "needs_clarify" ? "needs you" : "done"}</span>
               <span className="text-[12px] text-faint">{rowTime(loop.updatedAt, now)}</span>
               <span className="flex-1" />
@@ -715,7 +715,7 @@ export function Conversation({
                   <span className="w-[14px]" /> {label}
                 </button>
               ))}
-              <p className="px-3 pb-1.5 pt-1 text-[11px] text-faint">Imprint drafts it. Nothing goes out until you send.</p>
+              <p className="px-3 pb-1.5 pt-1 text-[11px] text-faint">AInbox drafts it. Nothing goes out until you send.</p>
             </div>
           )}
         </div>
@@ -730,7 +730,7 @@ export function Conversation({
             <div className="absolute right-0 top-full z-30 mt-1.5 w-56 overflow-hidden rounded-xl border border-line bg-raised p-1 shadow-xl text-[14px]">
               <button onClick={() => { setMore(false); void actions.person(card.meta.snoozed ? "unsnooze" : "snooze"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk"><Icon name="clock" size={14} className="text-muted" />{card.meta.snoozed ? "Unsnooze" : "Snooze until tomorrow"}</button>
               <button onClick={() => { setMore(false); void actions.person("unread"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk"><span className="mx-[3px] h-2 w-2 rounded-full bg-unread" />Mark unread</button>
-              <button onClick={() => { setMore(false); void actions.person(card.meta.notWatched ? "watch" : "unwatch"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk" data-watch-toggle><Icon name="layers" size={14} className="text-muted" />{card.meta.notWatched ? "Let Imprint watch it (AI on)" : "Don't watch (no AI)"}</button>
+              <button onClick={() => { setMore(false); void actions.person(card.meta.notWatched ? "watch" : "unwatch"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk" data-watch-toggle><Icon name="layers" size={14} className="text-muted" />{card.meta.notWatched ? "Let AInbox watch it (AI on)" : "Don't watch (no AI)"}</button>
               <button onClick={() => { setMore(false); void actions.person(card.meta.important ? "other" : "important"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk md:hidden"><Icon name="layers" size={14} className="text-muted" />{card.meta.important ? "Move to Other" : "Mark important"}</button>
               <button onClick={() => { setMore(false); void actions.person("scope"); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left hover:bg-sunk md:hidden"><Icon name="briefcase" size={14} className="text-muted" />{person.scope === "work" ? "Make personal" : "Make work"}</button>
               {active && <button onClick={() => { setMore(false); setMenu(true); }} className="flex w-full items-center gap-2 rounded-lg px-3 py-2 text-left text-warn hover:bg-sunk"><Icon name="close" size={14} />Never show me {first}</button>}
@@ -803,7 +803,7 @@ export function Conversation({
         <div className="flex items-end gap-2 rounded-[22px] border border-line bg-surface py-1.5 pl-2 pr-1.5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
           {mode === "imprint" ? (
             <button onClick={() => setMode("person")} className="flex h-9 shrink-0 items-center gap-1.5 rounded-full bg-sunk px-2.5 text-[13px] font-medium" title="Back to writing to the person">
-              <ImprintMark size={13} /> Imprint <Icon name="close" size={12} className="text-faint" />
+              <ImprintMark size={13} /> AInbox <Icon name="close" size={12} className="text-faint" />
             </button>
           ) : channels.length > 0 && (
             <button
@@ -826,7 +826,7 @@ export function Conversation({
               void send();
             }}
             disabled={sendPending}
-            placeholder={sendPending ? "Sending… Undo below to change it" : mode === "imprint" ? `Tell Imprint what to do, like “send the deck and offer Thursday”` : `Write to ${first}`}
+            placeholder={sendPending ? "Sending… Undo below to change it" : mode === "imprint" ? `Tell AInbox what to do, like “send the deck and offer Thursday”` : `Write to ${first}`}
             className="min-w-0 flex-1 py-1.5 text-[15px] leading-relaxed placeholder:text-faint"
             maxRows={onBack ? 6 : 10}
           />

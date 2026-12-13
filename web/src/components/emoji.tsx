@@ -31,7 +31,7 @@ const loadGroups = () =>
     (m.default as unknown as Group[]).filter((g) => g.slug !== "component").map((g) => ({ ...g, emojis: g.emojis.filter((e) => Number(e.emoji_version) <= NEWEST) })),
   ));
 
-const RECENT_KEY = "imprint.recentEmoji";
+const RECENT_KEY = "ainbox.recentEmoji";
 function recentEmoji(): string[] {
   try {
     return JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]") as string[];

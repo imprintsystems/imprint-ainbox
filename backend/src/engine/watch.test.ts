@@ -11,7 +11,7 @@ vi.mock("@/integrations/claude", () => ({
   drafter: () => "api",
 }));
 vi.mock("@/integrations/imprint", () => ({ daemonKnown: () => true, daemonUrl: async () => null, writingContext: async () => null, recall: async () => [], addRule: async () => false }));
-process.env.IMPRINT_AUTO_DRAFTS = "true";
+process.env.AINBOX_AUTO_DRAFTS = "true";
 
 const { liveStore, replaceStore } = await import("@/db/store");
 const { ingest } = await import("./stitcher");

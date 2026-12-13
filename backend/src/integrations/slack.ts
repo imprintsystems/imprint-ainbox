@@ -16,7 +16,7 @@ const SYNC_EVERY_MS = 30_000;
 const LOOKBACK_DAYS = 14;
 const MAX_DMS = 40;
 
-const base = () => process.env.IMPRINT_SLACK_MOCK ?? "https://slack.com";
+const base = () => process.env.AINBOX_SLACK_MOCK ?? "https://slack.com";
 
 export function slackConfigured() {
   return !!process.env.SLACK_CLIENT_ID;

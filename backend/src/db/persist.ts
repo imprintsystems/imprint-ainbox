@@ -19,9 +19,9 @@ export function dbPath(): string {
   return join(dataDir(), "backend.db");
 }
 
-/** Off in tests (no DATA_DIR) and with IMPRINT_PERSIST=false. */
+/** Off in tests (no DATA_DIR) and with AINBOX_PERSIST=false. */
 export function persistEnabled(): boolean {
-  return process.env.IMPRINT_PERSIST !== "false" && !!process.env.DATA_DIR;
+  return process.env.AINBOX_PERSIST !== "false" && !!process.env.DATA_DIR;
 }
 
 const g = globalThis as unknown as { __imprintDb?: DatabaseSync; __imprintSaveTimer?: ReturnType<typeof setTimeout> };
@@ -72,7 +72,7 @@ export function saveStore(store: Store) {
     try {
       saveStoreNow(store);
     } catch (err) {
-      console.warn(`Imprint: could not save state: ${err instanceof Error ? err.message : String(err)}`);
+      console.warn(`AInbox: could not save state: ${err instanceof Error ? err.message : String(err)}`);
     }
   }, 500);
 }

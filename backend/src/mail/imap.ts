@@ -12,7 +12,7 @@ export class LoginRefused extends Error {
 }
 
 /** For tests against a local server with a self-signed certificate. Never set in a real inbox. */
-const insecureTls = () => process.env.IMPRINT_MAIL_INSECURE_TLS === "true";
+const insecureTls = () => process.env.AINBOX_MAIL_INSECURE_TLS === "true";
 
 export interface Credentials {
   username: string;
@@ -37,9 +37,9 @@ export function imapClient(server: ServerRow, cred: Credentials, id = "imap"): I
     doSTARTTLS: server.tls === "starttls" ? true : undefined,
     tls: insecureTls() ? { rejectUnauthorized: false } : undefined,
     auth: cred.accessToken ? { user: cred.username, accessToken: cred.accessToken } : { user: cred.username, pass: cred.password ?? "" },
-    // IMPRINT_MAIL_DEBUG=true: every IMAP command and answer in the log (passwords are not logged).
-    logger: process.env.IMPRINT_MAIL_DEBUG === "true" ? traceLogger(id) : false,
-    clientInfo: { name: "Imprint inbox" },
+    // AINBOX_MAIL_DEBUG=true: every IMAP command and answer in the log (passwords are not logged).
+    logger: process.env.AINBOX_MAIL_DEBUG === "true" ? traceLogger(id) : false,
+    clientInfo: { name: "AInbox" },
     // CONDSTORE is enabled by default when offered; QRESYNC tells us which UIDs vanished.
     qresync: true,
     maxIdleTime: 5 * 60_000,

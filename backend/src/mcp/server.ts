@@ -46,7 +46,7 @@ function findPerson(store: Store, personId: string): Person {
 }
 
 export function buildMcp(store: Store = db()): McpServer {
-  const mcp = new McpServer({ name: "imprint-inbox", version: "0.1.0" }, { instructions: "The owner's Imprint inbox (Gmail, WhatsApp, LinkedIn, Slack). You can read it and prepare drafts; drafts wait in Imprint until the owner presses Send. Nothing can be sent from here." });
+  const mcp = new McpServer({ name: "ainbox", version: "0.1.0" }, { instructions: "The owner's AInbox (Gmail, WhatsApp, LinkedIn, Slack). You can read it and prepare drafts; drafts wait in AInbox until the owner presses Send. Nothing can be sent from here." });
   const readOnly = { readOnlyHint: true, openWorldHint: false };
 
   mcp.registerTool("needs_you", { title: "What needs the owner", description: "Open conversations that need the owner now, most urgent first, with the reason and the prepared draft if there is one.", annotations: readOnly }, async () => {
@@ -92,7 +92,7 @@ export function buildMcp(store: Store = db()): McpServer {
     "draft_reply",
     {
       title: "Prepare a draft",
-      description: "Prepare a reply to one person, following an instruction (for example 'say Tuesday 10:00 works, ask for the agenda'). The draft is written in the owner's voice and shows up in their Imprint chat; the owner reviews and sends it. Returns the draft.",
+      description: "Prepare a reply to one person, following an instruction (for example 'say Tuesday 10:00 works, ask for the agenda'). The draft is written in the owner's voice and shows up in their AInbox chat; the owner reviews and sends it. Returns the draft.",
       inputSchema: { personId: z.string(), instruction: z.string().min(3).max(1000) },
       annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: false },
     },
@@ -104,7 +104,7 @@ export function buildMcp(store: Store = db()): McpServer {
       saveStore(store);
       const c = cardFor(store, person.id);
       const draft = c && draftOf(c);
-      return text(draft ? { status: "Draft ready in Imprint; the owner sends it from there.", draft } : { status: "Imprint is still writing; it will appear in the owner's chat." });
+      return text(draft ? { status: "Draft ready in AInbox; the owner sends it from there.", draft } : { status: "AInbox is still writing; it will appear in the owner's chat." });
     },
   );
   return mcp;

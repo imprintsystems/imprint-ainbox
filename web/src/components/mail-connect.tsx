@@ -168,7 +168,7 @@ export function MailConnect({ gmail, email: initial = "", onDone, onCancel }: { 
           {error}
         </p>
       )}
-      <p className="text-[11px] text-faint">To find the settings, Imprint asks your mail provider, then Thunderbird's public database (with only your domain). The password stays in this inbox's data folder and is used only to read and send your mail.</p>
+      <p className="text-[11px] text-faint">To find the settings, AInbox asks your mail provider, then Thunderbird's public database (with only your domain). The password stays in this inbox's data folder and is used only to read and send your mail.</p>
     </form>
   );
 }

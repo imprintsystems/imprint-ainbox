@@ -53,7 +53,7 @@ function CreateAccount({ onChanged }: { onChanged: () => void }) {
   return (
     <div className="rise" data-step="account">
       <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Create your account.</h1>
-      <p className="mt-4 text-[17px] text-muted">So we can tell you about Imprint, and so you can reach this inbox from your phone later. Your messages stay on this computer.</p>
+      <p className="mt-4 text-[17px] text-muted">So we can tell you about AInbox, and so you can reach this inbox from your phone later. Your messages stay on this computer.</p>
       {opened ? (
         <p className="mt-10 text-[15px] text-muted" data-signing-up>
           Sign in with Google in your browser, then confirm. This page goes on by itself.{" "}
@@ -98,7 +98,7 @@ function GiveEmail({ onChanged }: { onChanged: () => void }) {
       }}
     >
       <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Get emails from us?</h1>
-      <p className="mt-4 text-[17px] text-muted">We'll email you about Imprint: news and what's new. Unsubscribe anytime. Imprint updates itself either way.</p>
+      <p className="mt-4 text-[17px] text-muted">We'll email you about AInbox: news and what's new. Unsubscribe anytime. AInbox updates itself either way.</p>
       <label className="mt-10 block text-[13px] text-muted" htmlFor="news-email">
         Your email
       </label>

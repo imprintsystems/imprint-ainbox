@@ -1,12 +1,12 @@
-//! Ainbox on your computer. One window: the setup page the first time (chooser/index.html), then the
+//! AInbox on your computer. One window: the setup page the first time (chooser/index.html), then the
 //! inbox itself, from the owner's server or from this computer. "Run it here" starts everything in
 //! the background (local.rs); the app has to stay running for messages to arrive, so closing the
 //! window keeps it in the tray, and it starts at login (both can be changed in the tray menu, and on
-//! macOS in the menu bar's "Ainbox" menu).
+//! macOS in the menu bar's "AInbox" menu).
 //!
-//! For the automated test (test/e2e.ts): IMPRINT_DESKTOP_CONFIG_DIR and IMPRINT_DESKTOP_DATA_DIR move
-//! the app's folders, IMPRINT_DESKTOP_CHOICE ("local" or "server=<url>") answers the first launch,
-//! IMPRINT_DESKTOP_NO_AUTOSTART leaves the login items alone, IMPRINT_DESKTOP_RUNTIME points at a runtime.
+//! For the automated test (test/e2e.ts): AINBOX_DESKTOP_CONFIG_DIR and AINBOX_DESKTOP_DATA_DIR move
+//! the app's folders, AINBOX_DESKTOP_CHOICE ("local" or "server=<url>") answers the first launch,
+//! AINBOX_DESKTOP_NO_AUTOSTART leaves the login items alone, AINBOX_DESKTOP_RUNTIME points at a runtime.
 //! Updates: update.rs.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
@@ -119,7 +119,7 @@ fn stop_local(s: &Shared) {
 
 fn offer_autostart(app: &AppHandle, s: &Shared) {
     let mut cfg = s.cfg.lock().unwrap();
-    if cfg.autostart_offered || std::env::var_os("IMPRINT_DESKTOP_NO_AUTOSTART").is_some() {
+    if cfg.autostart_offered || std::env::var_os("AINBOX_DESKTOP_NO_AUTOSTART").is_some() {
         return;
     }
     let _ = app.autolaunch().enable();
@@ -237,7 +237,7 @@ fn back_to_inbox(app: AppHandle, s: State<'_, Shared>) {
     open_inbox(&app, s.inner());
 }
 
-/// Check the address answers like an Ainbox inbox, save it, open it.
+/// Check the address answers like an AInbox inbox, save it, open it.
 #[tauri::command]
 async fn use_server(app: AppHandle, s: State<'_, Shared>, url: String) -> Result<(), String> {
     let url = clean_url(&url)?;
@@ -264,13 +264,13 @@ fn check_server(url: &str) -> Result<(), String> {
         Ok(resp) => resp.into_json().unwrap_or_default(),
         // 503: the inbox is there, WhatsApp/LinkedIn not syncing; still the right address.
         Err(ureq::Error::Status(503, resp)) => resp.into_json().unwrap_or_default(),
-        Err(ureq::Error::Status(code, _)) => return Err(format!("{url} answered {code}: is it an Ainbox inbox?")),
+        Err(ureq::Error::Status(code, _)) => return Err(format!("{url} answered {code}: is it an AInbox inbox?")),
         Err(e) => return Err(format!("Couldn't reach {url} ({e})")),
     };
     if body.get("ok").is_some() && body.get("matrix").is_some() {
         Ok(())
     } else {
-        Err(format!("{url} doesn't look like an Ainbox inbox"))
+        Err(format!("{url} doesn't look like an AInbox inbox"))
     }
 }
 
@@ -368,7 +368,7 @@ fn watch_local(app: &AppHandle, s: &Shared) -> bool {
 
 // ---- tray, and the app's own menu
 
-/// macOS: the same choices in the menu bar's "Ainbox" menu, which a crowded menu bar (or the notch) can't
+/// macOS: the same choices in the menu bar's "AInbox" menu, which a crowded menu bar (or the notch) can't
 /// hide the way it hides tray icons; with Edit and Window menus for the usual shortcuts. Same ids as the
 /// tray's items: the tray's handler gets every menu event.
 #[cfg(target_os = "macos")]
@@ -378,7 +378,7 @@ fn app_menu(app: &AppHandle, test_on: bool, login_on: bool) -> tauri::Result<(Ch
     let sep = || PredefinedMenuItem::separator(app);
     let ainbox = Submenu::with_items(
         app,
-        "Ainbox",
+        "AInbox",
         true,
         &[
             &PredefinedMenuItem::about(app, None, None)?,
@@ -392,7 +392,7 @@ fn app_menu(app: &AppHandle, test_on: bool, login_on: bool) -> tauri::Result<(Ch
             &PredefinedMenuItem::hide_others(app, None)?,
             &PredefinedMenuItem::show_all(app, None)?,
             &sep()?,
-            &MenuItem::with_id(app, "quit", "Quit Ainbox", true, Some("CmdOrCtrl+Q"))?,
+            &MenuItem::with_id(app, "quit", "Quit AInbox", true, Some("CmdOrCtrl+Q"))?,
         ],
     )?;
     let edit = Submenu::with_items(
@@ -416,12 +416,12 @@ fn app_menu(app: &AppHandle, test_on: bool, login_on: bool) -> tauri::Result<(Ch
 
 fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let status = MenuItem::with_id(app, "status", "Starting…", false, None::<&str>)?;
-    let open = MenuItem::with_id(app, "open", "Open Ainbox", true, None::<&str>)?;
+    let open = MenuItem::with_id(app, "open", "Open AInbox", true, None::<&str>)?;
     let setup = MenuItem::with_id(app, "setup", "Change setup…", true, None::<&str>)?;
     let test = CheckMenuItem::with_id(app, "test", "Test mode: nothing is sent", true, s.cfg.lock().unwrap().test_mode, None::<&str>)?;
     let login = CheckMenuItem::with_id(app, "login", "Start at login", true, app.autolaunch().is_enabled().unwrap_or(false), None::<&str>)?;
     let updates = MenuItem::with_id(app, "update", "Check for updates", true, None::<&str>)?;
-    let quit = MenuItem::with_id(app, "quit", "Quit Ainbox", true, None::<&str>)?;
+    let quit = MenuItem::with_id(app, "quit", "Quit AInbox", true, None::<&str>)?;
     let sep = || PredefinedMenuItem::separator(app);
     let menu = Menu::with_items(app, &[&status, &sep()?, &open, &setup, &sep()?, &test, &login, &updates, &sep()?, &quit])?;
     *s.status_item.lock().unwrap() = Some(status);
@@ -439,7 +439,7 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
     let s2 = s.clone();
     TrayIconBuilder::with_id("main")
         .icon(app.default_window_icon().cloned().expect("an app icon"))
-        .tooltip("Ainbox")
+        .tooltip("AInbox")
         .menu(&menu)
         .on_menu_event(move |app, e| match e.id().as_ref() {
             "open" => show(app),
@@ -468,7 +468,7 @@ fn tray(app: &AppHandle, s: &Shared) -> tauri::Result<()> {
 fn main_window(app: &AppHandle, visible: bool) -> tauri::Result<WebviewWindow> {
     let opener = app.clone();
     let w = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-        .title("Ainbox")
+        .title("AInbox")
         .inner_size(1200.0, 820.0)
         .min_inner_size(380.0, 520.0)
         .visible(visible)
@@ -512,13 +512,13 @@ fn main() {
         .setup(move |app| {
             let h = app.handle().clone();
             let dir = |env: &str, default: PathBuf| std::env::var(env).map(PathBuf::from).unwrap_or(default);
-            let cfg_path = config_path(dir("IMPRINT_DESKTOP_CONFIG_DIR", app.path().app_config_dir()?));
-            let data_dir = dir("IMPRINT_DESKTOP_DATA_DIR", app.path().app_data_dir()?.join("inbox"));
+            let cfg_path = config_path(dir("AINBOX_DESKTOP_CONFIG_DIR", app.path().app_config_dir()?));
+            let data_dir = dir("AINBOX_DESKTOP_DATA_DIR", app.path().app_data_dir()?.join("inbox"));
             let runtime = local::runtime_dir(app.path().resource_dir()?);
             let mut cfg = Config::load(&cfg_path);
             // The automated test answers the first launch.
             if cfg.mode.is_none() {
-                match std::env::var("IMPRINT_DESKTOP_CHOICE").as_deref() {
+                match std::env::var("AINBOX_DESKTOP_CHOICE").as_deref() {
                     Ok("local") => cfg.mode = Some(Mode::Local),
                     Ok(c) if c.starts_with("server=") => {
                         cfg.mode = Some(Mode::Server);
@@ -563,7 +563,7 @@ fn main() {
             Ok(())
         })
         .build(tauri::generate_context!())
-        .expect("Ainbox couldn't start");
+        .expect("AInbox couldn't start");
     app.run(|app, e| match e {
         // Whatever ends the app ends the local inbox with it, in order.
         RunEvent::Exit => {

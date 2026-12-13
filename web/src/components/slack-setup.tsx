@@ -7,8 +7,8 @@ const SCOPES = ["im:history", "im:read", "mpim:history", "mpim:read", "users:rea
 export function slackManifest(origin: string): string {
   return [
     "display_information:",
-    "  name: Imprint Inbox (self-hosted)",
-    "  description: Your Slack direct messages and mentions in your own Imprint inbox",
+    "  name: AInbox (self-hosted)",
+    "  description: Your Slack direct messages and mentions in your own AInbox",
     "oauth_config:",
     "  redirect_urls:",
     `    - ${origin}/api/slack/callback`,

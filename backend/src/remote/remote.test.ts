@@ -143,7 +143,10 @@ describe("the account at first launch", () => {
       path === "/api/signup/start" ? { json: { code: "abc", pollSecret: "s", url: "https://inbox.example/signup?code=abc" } } : path === "/api/signup/poll" ? { json: approved ? { state: "done", token: "acct-token", email: "ana@example.com" } : { state: "pending" } } : { json: {} },
     );
     expect(remote.accountStep()).toBe("account");
+    expect(remote.remoteView().website).toMatch(/^https?:\/\/[^/]+$/);
     expect(await remote.startSignup()).toEqual({ url: "https://inbox.example/signup?code=abc" });
+    // The phone opens the website the relay's links are on, whatever its name.
+    expect(remote.remoteView().website).toBe("https://inbox.example");
     await vi.advanceTimersByTimeAsync(2_000);
     expect(remote.accountStep()).toBe("account");
     approved = true;

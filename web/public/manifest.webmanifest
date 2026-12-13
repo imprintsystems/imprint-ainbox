@@ -1,6 +1,6 @@
 {
-  "name": "Imprint",
-  "short_name": "Imprint",
+  "name": "AInbox",
+  "short_name": "AInbox",
   "start_url": "/",
   "display": "standalone",
   "background_color": "#f4f3ef",

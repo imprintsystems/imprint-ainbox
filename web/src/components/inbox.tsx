@@ -368,7 +368,7 @@ export function Inbox({
             <p className="text-[16px] font-semibold">{box === "needs" && !query && cat === "any" ? "Nothing important waiting" : "Nothing here"}</p>
             <p className="mt-1 text-[14px] text-muted">
               {box === "needs" && !query && cat === "any"
-                ? "Imprint drafts replies for the people who matter and shows them here."
+                ? "AInbox drafts replies for the people who matter and shows them here."
                 : box === "other" && !query && cat === "any"
                   ? "Chats that don't need you right now land here, without drafts."
                   : "Try another filter."}

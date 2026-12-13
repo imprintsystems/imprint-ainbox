@@ -108,7 +108,7 @@ export function Account({ me }: { me: Me }) {
     await fetch(`/me/keys/${id}/revoke`, { method: "POST" });
     void load();
   };
-  const command = fresh && `claude mcp add --transport http imprint ${window.location.origin}/mcp --header "Authorization: Bearer ${fresh.key}"`;
+  const command = fresh && `claude mcp add --transport http ainbox ${window.location.origin}/mcp --header "Authorization: Bearer ${fresh.key}"`;
 
   return (
     <div data-account>
@@ -118,10 +118,10 @@ export function Account({ me }: { me: Me }) {
         <div className="flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
             <div data-login>{me.phone ? "Your inbox, from your phone" : me.local ? "This computer" : me.login}</div>
-            <div className="truncate text-[12px] text-muted">{me.phone ? "It runs on your computer: keep the Imprint app open there" : me.local ? "Runs in the Imprint app: keep it open to get your messages" : "This inbox runs on your own machine"}</div>
+            <div className="truncate text-[12px] text-muted">{me.phone ? "It runs on your computer: keep the AInbox app open there" : me.local ? "Runs in the AInbox app: keep it open to get your messages" : "This inbox runs on your own machine"}</div>
           </div>
           {!me.local && <button onClick={() => void fetch("/auth/logout", { method: "POST" }).then(() => window.location.assign("/"))} className="text-[13px] text-muted hover:text-ink">Sign out</button>}
-          {me.phone && <button onClick={() => window.dispatchEvent(new Event("imprint:phone-signout"))} className="text-[13px] text-muted hover:text-ink">Sign out of this phone</button>}
+          {me.phone && <button onClick={() => window.dispatchEvent(new Event("ainbox:phone-signout"))} className="text-[13px] text-muted hover:text-ink">Sign out of this phone</button>}
         </div>
       </Box>
 
@@ -140,7 +140,7 @@ export function Account({ me }: { me: Me }) {
       )}
 
       {!me.phone && (
-        <Box title="Use Imprint from Claude Code">
+        <Box title="Use AInbox from Claude Code">
           <div className="px-4 py-3 text-[13px] text-muted">
             Claude Code (or Codex) on your computer can read your inbox and prepare drafts here. It can't send: every draft waits for you in Imprint.
             <div className="mt-2.5">

@@ -22,9 +22,9 @@ const dockerOk = (() => {
 
 const dir = mkdtempSync(join(tmpdir(), "imprint-mail-it-"));
 process.env.DATA_DIR = dir;
-process.env.IMPRINT_MAIL_INSECURE_TLS = "true";
-process.env.IMPRINT_TYPESAFE = "off";
-process.env.IMPRINT_DRAFTS = "off";
+process.env.AINBOX_MAIL_INSECURE_TLS = "true";
+process.env.AINBOX_TYPESAFE = "off";
+process.env.AINBOX_DRAFTS = "off";
 process.env.DRY_RUN = "false";
 
 const ME = "ana@test.example";

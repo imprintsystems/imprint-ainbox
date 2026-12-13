@@ -40,7 +40,7 @@ export async function complete(system: string, user: string, maxTokens: number, 
 }
 
 /**
- * IMPRINT_CLAUDE=mock, for local development and the browser tests only (no model, no network):
+ * AINBOX_CLAUDE=mock, for local development and the browser tests only (no model, no network):
  * a fixed short draft that names the last message it answers, or the owner's rough note written out
  * (first letter up, a full stop). Summaries and loose ends get no answer,
  * so the plain patterns answer them, as without a model.

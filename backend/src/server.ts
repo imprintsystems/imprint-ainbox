@@ -43,7 +43,7 @@ export interface AppOptions {
    */
   localApp?: { token: string; port: number } | null;
   /** /api/debug (simulations, clock skip, reset of the whole inbox) and /api/webhooks (push a made-up
-   * message): for development and demos only. On with devNoAuth or IMPRINT_DEBUG_ROUTES=true. */
+   * message): for development and demos only. On with devNoAuth or AINBOX_DEBUG_ROUTES=true. */
   debugRoutes?: boolean;
   logger?: boolean;
 }
@@ -186,7 +186,7 @@ export function buildApp(opts: AppOptions): FastifyInstance {
   });
 
   app.post("/auth/login", async (req, reply) => {
-    if (local) return reply.code(404).send({ error: "This inbox runs in the Imprint app on this computer: open it from the app" });
+    if (local) return reply.code(404).send({ error: "This inbox runs in the AInbox app on this computer: open it from the app" });
     if (!auth) return reply.code(404).send({ error: "No sign-in in development mode" });
     if (signinLimit.blocked(req.ip)) return reply.code(429).send({ error: "Too many attempts, try again in a minute" });
     const b = (req.body ?? {}) as { login?: unknown; password?: unknown };
@@ -299,7 +299,7 @@ async function main() {
   const appToken = process.env.AINBOX_APP_TOKEN || null;
   const port = Number(process.env.PORT ?? 3000);
   if (appToken && !["127.0.0.1", "localhost"].includes(process.env.HOST ?? "")) throw new Error("AINBOX_APP_TOKEN needs HOST=127.0.0.1: an inbox without login must not be reachable from other machines");
-  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, localApp: appToken ? { token: appToken, port } : null, debugRoutes: process.env.IMPRINT_DEBUG_ROUTES === "true", logger: true });
+  const app = buildApp({ auth: devNoAuth ? null : new OwnerAuth(sqlite()), devNoAuth, webDist: process.env.WEB_DIST ?? null, localApp: appToken ? { token: appToken, port } : null, debugRoutes: process.env.AINBOX_DEBUG_ROUTES === "true", logger: true });
   // Gmail sends held for Undo when the process stopped did not go out: say so, they stay drafts.
   failInterruptedSends(db());
   // Messages sent from Imprint used to show twice (the chat's own copy came back); keep one.
@@ -312,7 +312,7 @@ async function main() {
   if (configured) void syncForever(stop.signal);
   else app.log.warn("No secrets.json found: running without WhatsApp/LinkedIn (development)");
   backgroundLoops(stop.signal);
-  // A sorter switched in .env (IMPRINT_TYPESAFE) sorts the open conversations again, once the first sync settled.
+  // A sorter switched in .env (AINBOX_TYPESAFE) sorts the open conversations again, once the first sync settled.
   setTimeout(() => void resortOpen(db()).catch((e: Error) => log(db(), "guard_block", `Sorting failed: ${e.message}`)), 30_000).unref();
 
   const shutdown = async () => {

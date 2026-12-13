@@ -73,7 +73,7 @@ export function Jobs({ state, job, open, openChat, onMenu, act }: { state: Snaps
                     </div>
                   </div>
                 ))}
-                {!j.followups.length && <p className="px-4 py-4 text-[14px] text-muted">No open promises found in your chats yet. Imprint reads each chat once and again when it changes.</p>}
+                {!j.followups.length && <p className="px-4 py-4 text-[14px] text-muted">No open promises found in your chats yet. AInbox reads each chat once and again when it changes.</p>}
               </div>
             </section>
           )}
@@ -90,7 +90,7 @@ export function Jobs({ state, job, open, openChat, onMenu, act }: { state: Snaps
                   </div>
                 ))}
               </div>
-              <p className="mt-2 px-1 text-[13px] text-faint">After 5 matches in a row Imprint asks to do this on its own. You can undo every time.</p>
+              <p className="mt-2 px-1 text-[13px] text-faint">After 5 matches in a row AInbox asks to do this on its own. You can undo every time.</p>
             </section>
           )}
 
@@ -127,7 +127,7 @@ export function Jobs({ state, job, open, openChat, onMenu, act }: { state: Snaps
           {onMenu && <button onClick={onMenu} className="-ml-1 rounded-lg p-1.5 text-muted" aria-label="Menu"><Icon name="menu" size={18} /></button>}
           <h1 className="text-[22px] font-semibold tracking-[-0.02em]">Jobs</h1>
         </div>
-        <p className="mt-1 text-muted">The chores Imprint does in the background. Each one learns from what you change.</p>
+        <p className="mt-1 text-muted">The chores AInbox does in the background. Each one learns from what you change.</p>
         <div className="mt-6 divide-y divide-line rounded-2xl border border-line">
           {state.jobs.map((x) => (
             <button key={x.key} onClick={() => open(x.key)} className="flex w-full items-center gap-4 px-4 py-3.5 text-left hover:bg-sunk/50">

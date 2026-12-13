@@ -60,16 +60,16 @@ export function inboxConfigured(): boolean {
   }
 }
 
-/** Drafts for important chats as they arrive. Off unless IMPRINT_AUTO_DRAFTS=true: drafts come from the reply box's button. */
+/** Drafts for important chats as they arrive. Off unless AINBOX_AUTO_DRAFTS=true: drafts come from the reply box's button. */
 export function autoDrafts(): boolean {
-  return process.env.IMPRINT_AUTO_DRAFTS === "true";
+  return process.env.AINBOX_AUTO_DRAFTS === "true";
 }
 
 /**
- * A demo inbox (IMPRINT_DEMO=true): made-up chats for showing Imprint, no WhatsApp or LinkedIn bridges.
+ * A demo inbox (AINBOX_DEMO=true): made-up chats for showing Imprint, no WhatsApp or LinkedIn bridges.
  * Its WhatsApp and LinkedIn replies stay in Imprint (recorded like a dry run), and both apps show as
  * connected. Gmail and Slack work as usual. Never set this on a real inbox.
  */
 export function demoInbox(): boolean {
-  return process.env.IMPRINT_DEMO === "true";
+  return process.env.AINBOX_DEMO === "true";
 }

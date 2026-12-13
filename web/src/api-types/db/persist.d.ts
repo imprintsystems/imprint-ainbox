@@ -2,7 +2,7 @@ import { DatabaseSync } from "node:sqlite";
 import type { Store } from "@/engine/types";
 export declare function dataDir(): string;
 export declare function dbPath(): string;
-/** Off in tests (no DATA_DIR) and with IMPRINT_PERSIST=false. */
+/** Off in tests (no DATA_DIR) and with AINBOX_PERSIST=false. */
 export declare function persistEnabled(): boolean;
 export declare function sqlite(): DatabaseSync;
 export declare function kvGet<T>(key: string): T | null;

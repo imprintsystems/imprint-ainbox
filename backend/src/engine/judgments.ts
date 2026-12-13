@@ -57,7 +57,7 @@ export interface Judgment {
   raw: Record<string, number>;
   /** "patterns": TypeSafe was not asked because the patterns were confident (asks.ts, confidentRead). */
   by?: "typesafe" | "patterns";
-  /** Which sorter was on (IMPRINT_TYPESAFE) when this was made: switching sorter sorts again. */
+  /** Which sorter was on (AINBOX_TYPESAFE) when this was made: switching sorter sorts again. */
   mode?: "live" | "local" | "mock" | "off";
 }
 
@@ -200,7 +200,7 @@ export function readLocal(body: TypeSafeRequest, text: string): Record<string, A
   return out;
 }
 
-/** Your own server answers instead of TypeSafe (IMPRINT_TYPESAFE=local). */
+/** Your own server answers instead of TypeSafe (AINBOX_TYPESAFE=local). */
 export const localAsk: Ask = async (body) => {
   const p = localPrompt(body);
   const c = sortingChoice();
@@ -318,7 +318,7 @@ export async function judge(store: Store, person: Person, ask: Ask | null = type
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     if (g.__typesafeLast) g.__typesafeLast.error = msg;
-    log(store, "guard_block", `Sorting ${person.displayName} failed, using Imprint's own rules: ${msg}`);
+    log(store, "guard_block", `Sorting ${person.displayName} failed, using AInbox's own rules: ${msg}`);
     return null;
   }
 }

@@ -19,6 +19,8 @@ import { kvGet, kvSet } from "@/db/persist";
 
 export interface RemoteState {
   relayUrl: string;
+  /** The website the phone opens, as the relay names it in its links (its PUBLIC_URL). */
+  website?: string;
   token?: string;
   email?: string;
   link?: { code: string; pollSecret: string; url: string; at: number };
@@ -51,6 +53,16 @@ const KV = "remote";
 const POLL_MS = 2000;
 const LINK_MS = 15 * 60_000;
 const defaultRelay = () => (process.env.AINBOX_RELAY_URL ?? "https://relay.imprintsystems.ai").replace(/\/+$/, "");
+/** Before the relay has named its website: AINBOX_WEBSITE_URL, or our relay's (relay. → ainbox.). */
+const defaultWebsite = (relayUrl: string) => (process.env.AINBOX_WEBSITE_URL ?? relayUrl.replace("://relay.", "://ainbox.")).replace(/\/+$/, "");
+/** The relay's links (/link, /signup) are on its website: remember where. */
+const websiteOf = (url: string) => {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return undefined;
+  }
+};
 
 interface Live {
   state: RemoteState;
@@ -99,7 +111,7 @@ export function remoteView() {
     connected: r.online,
     phones: s.phones.slice(0, 10),
     error: s.error ?? null,
-    website: s.relayUrl.replace("://relay.", "://inbox."),
+    website: s.website ?? defaultWebsite(s.relayUrl),
   };
 }
 
@@ -124,6 +136,7 @@ export async function startLink(): Promise<{ url: string }> {
   const r = R();
   const out = await service<{ code: string; pollSecret: string; url: string }>("POST", "/api/link/start", { name: hostname() || "Computer" });
   r.state.link = { ...out, at: Date.now() };
+  r.state.website = websiteOf(out.url) ?? r.state.website;
   r.state.error = undefined;
   save();
   void pollLink();
@@ -148,7 +161,7 @@ async function pollLink() {
       }
       if (p.state === "refused") {
         r.state.link = undefined;
-        r.state.error = "Your account already has another computer. Imprint isn't supported on multiple computers yet.";
+        r.state.error = "Your account already has another computer. AInbox isn't supported on multiple computers yet.";
         save();
         return;
       }
@@ -170,6 +183,7 @@ export async function startSignup(): Promise<{ url: string }> {
     throw e.status ? e : new Error("Couldn't reach Imprint's service. Check your connection, or skip for now.");
   });
   r.state.signup = { ...out, at: Date.now() };
+  r.state.website = websiteOf(out.url) ?? r.state.website;
   r.state.error = undefined;
   save();
   void pollSignup();

@@ -62,7 +62,7 @@ impl Local {
         let exe = |name: &str| bin.join(format!("{name}{}", std::env::consts::EXE_SUFFIX));
         let node = exe("node");
         if !node.exists() || !app.join("boot.mjs").exists() {
-            return Err(format!("The app's runtime is missing ({}): reinstall Ainbox", runtime.display()));
+            return Err(format!("The app's runtime is missing ({}): reinstall AInbox", runtime.display()));
         }
         #[cfg(unix)]
         for name in ["node", "tuwunel", "mautrix-whatsapp", "mautrix-linkedin"] {
@@ -106,7 +106,7 @@ impl Local {
             .env("AINBOX_APP_TOKEN", &token)
             .env("AINBOX_PARENT_WATCH", "stdin")
             // What the phone lists under WhatsApp's linked devices.
-            .env("AINBOX_DEVICE_NAME", "Ainbox")
+            .env("AINBOX_DEVICE_NAME", "AInbox")
             .env("HOST", "127.0.0.1")
             .env("NODE_ENV", "production")
             .env("DRY_RUN", if test_mode { "true" } else { "false" })
@@ -262,7 +262,7 @@ mod job {
 }
 
 pub fn runtime_dir(resources: PathBuf) -> PathBuf {
-    if let Ok(p) = std::env::var("IMPRINT_DESKTOP_RUNTIME") {
+    if let Ok(p) = std::env::var("AINBOX_DESKTOP_RUNTIME") {
         return PathBuf::from(p);
     }
     resources.join("runtime")

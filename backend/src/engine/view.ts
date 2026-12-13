@@ -176,7 +176,7 @@ export function snapshot(store: Store) {
 
 function bridgesStatus() {
   if (demoInbox()) {
-    const connected = { state: "connected" as const, name: process.env.IMPRINT_DEMO_NAME ?? "Demo" };
+    const connected = { state: "connected" as const, name: process.env.AINBOX_DEMO_NAME ?? "Demo" };
     return { configured: true as const, whatsapp: connected as ReturnType<typeof loginView>, linkedin: connected as ReturnType<typeof loginView>, importing: { whatsapp: false, linkedin: false }, lastSyncAt: Date.now(), error: undefined, rooms: undefined, chats: undefined };
   }
   if (!inboxConfigured()) return { configured: false as const };

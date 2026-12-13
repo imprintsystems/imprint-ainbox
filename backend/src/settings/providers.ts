@@ -3,7 +3,7 @@
 //   sorting     what each conversation needs (TypeSafe's typed questions, or your own server answering them)
 //   embeddings  vectors for learned Gmail labels
 // A choice saved in the app wins; without one, the environment variables decide, as before
-// (ANTHROPIC_API_KEY, LLM_URL, TYPESAFE_API_KEY, EMBEDDINGS_URL, IMPRINT_DRAFTS, IMPRINT_TYPESAFE).
+// (ANTHROPIC_API_KEY, LLM_URL, TYPESAFE_API_KEY, EMBEDDINGS_URL, AINBOX_DRAFTS, AINBOX_TYPESAFE).
 import { kvGet, kvSet } from "@/db/persist";
 
 /** Anything with an OpenAI-style API: Ollama, llama.cpp, vLLM, LM Studio, our hosted model... */
@@ -50,12 +50,12 @@ function envServer(): (OpenAiServer & { kind: "openai" }) | null {
 }
 
 function draftsFromEnv(): DraftsChoice {
-  const want = env("IMPRINT_DRAFTS");
-  const claude = env("IMPRINT_CLAUDE");
+  const want = env("AINBOX_DRAFTS");
+  const claude = env("AINBOX_CLAUDE");
   const key = env("ANTHROPIC_API_KEY");
-  const anthropic: DraftsChoice | null = key ? { kind: "anthropic", apiKey: key, model: env("IMPRINT_FRONTIER_MODEL") } : null;
-  if (want === "subscription" || claude === "subscription") return { kind: "claude-cli", bin: env("IMPRINT_CLAUDE_CLI"), model: env("IMPRINT_CLAUDE_MODEL") };
-  if (want === "codex") return { kind: "codex-cli", bin: env("IMPRINT_CODEX_CLI"), model: env("IMPRINT_CODEX_MODEL") };
+  const anthropic: DraftsChoice | null = key ? { kind: "anthropic", apiKey: key, model: env("AINBOX_FRONTIER_MODEL") } : null;
+  if (want === "subscription" || claude === "subscription") return { kind: "claude-cli", bin: env("AINBOX_CLAUDE_CLI"), model: env("AINBOX_CLAUDE_MODEL") };
+  if (want === "codex") return { kind: "codex-cli", bin: env("AINBOX_CODEX_CLI"), model: env("AINBOX_CODEX_MODEL") };
   if (want === "mock" || claude === "mock") return { kind: "mock" };
   if (want === "off") return { kind: "off" };
   if (want === "local") return envServer() ?? { kind: "off" };
@@ -64,9 +64,9 @@ function draftsFromEnv(): DraftsChoice {
 }
 
 function sortingFromEnv(): SortingChoice {
-  const want = env("IMPRINT_TYPESAFE");
+  const want = env("AINBOX_TYPESAFE");
   const key = env("TYPESAFE_API_KEY");
-  const typesafe: SortingChoice | null = key ? { kind: "typesafe", apiKey: key, url: env("TYPESAFE_URL"), model: env("IMPRINT_TYPESAFE_MODEL") } : null;
+  const typesafe: SortingChoice | null = key ? { kind: "typesafe", apiKey: key, url: env("TYPESAFE_URL"), model: env("AINBOX_TYPESAFE_MODEL") } : null;
   if (want === "off") return { kind: "off" };
   if (want === "mock") return { kind: "mock" };
   if (want === "local") return envServer() ?? { kind: "off" };

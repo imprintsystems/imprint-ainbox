@@ -1,6 +1,6 @@
 # Known issues
 
-1. **The `/debug` page of imprint-inbox was not carried over** (scenario buttons, clock skip). The backend's `/api/debug` is off unless `IMPRINT_DEBUG_ROUTES=true` (backend KNOWN_ISSUES item 11). The sidebar's "Demo controls" link (shown only without bridges) leads to this missing page.
+1. **The `/debug` page of imprint-inbox was not carried over** (scenario buttons, clock skip). The backend's `/api/debug` is off unless `AINBOX_DEBUG_ROUTES=true` (backend KNOWN_ISSUES item 11). The sidebar's "Demo controls" link (shown only without bridges) leads to this missing page.
 2. **Gmail and Slack connect buttons** say "sign-in isn't set up yet" until the container gets `GOOGLE_CLIENT_ID`/`SECRET` and `SLACK_CLIENT_ID` (your own Google client and Slack app, see `.env.example`). Gmail and Slack connect in the same tab (no paste box). Memory → Connected lists every Gmail account with its import progress, Disconnect (asks first), Connect again when expired, Add another Gmail account, and Check now.
 3. **A draft prepared by Claude Code** shows "You handed this off" in the chat, like a hand-off from the Hand off button; it could say it came from Claude Code.
 4. **Bundle**: one 360 kB script (112 kB gzipped), no code splitting.

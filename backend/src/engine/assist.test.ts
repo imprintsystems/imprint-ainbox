@@ -208,13 +208,13 @@ describe("Loose ends", () => {
 });
 
 describe("drafts only on demand", () => {
-  it("writes no drafts as messages arrive unless IMPRINT_AUTO_DRAFTS=true", async () => {
+  it("writes no drafts as messages arrive unless AINBOX_AUTO_DRAFTS=true", async () => {
     const { draftImportant } = await import("@/integrations/pipeline");
     answer = () => JSON.stringify({ message: "Sure.", rules_used: [], facts_used: [] });
     const p = mia();
     p.importance = "important";
     const loop = store.loops.find((l) => l.personId === p.id && l.state === "ready")!;
-    vi.stubEnv("IMPRINT_AUTO_DRAFTS", "");
+    vi.stubEnv("AINBOX_AUTO_DRAFTS", "");
     await draftImportant(store, [{ loop, person: p }], async () => [], () => false, null);
     vi.unstubAllEnvs();
     expect(store.artifacts).toEqual([]);

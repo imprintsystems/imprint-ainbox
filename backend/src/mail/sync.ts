@@ -6,7 +6,7 @@
 //    (CONDSTORE), and messages gone from a folder dropped.
 // 3. Deep import in the background, on a second connection: every message of every folder, newest
 //    first, text only (no attachments), resumable. Gmail allows about 2.5 GB of IMAP downloads a day,
-//    so its import stays under IMPRINT_MAIL_IMPORT_KB_PER_MIN.
+//    so its import stays under AINBOX_MAIL_IMPORT_KB_PER_MIN.
 // Folders read: Gmail's All Mail (every message once, whatever its labels); elsewhere every folder
 // except Trash, Junk and Drafts. A message in two folders is kept once (matched by Message-ID).
 import type { FetchMessageObject, ImapFlow, ListResponse } from "imapflow";
@@ -72,7 +72,7 @@ const BATCH = 100;
 const TEXT_BYTES = 64 * 1024;
 const HEADERS = ["references", "in-reply-to", "list-unsubscribe", "list-id", "precedence", "auto-submitted"];
 const IMPORT_RETRY_MS = 5 * 60_000;
-const importKbPerMin = (a: MailAccount) => Number(process.env.IMPRINT_MAIL_IMPORT_KB_PER_MIN ?? (a.provider === "gmail" ? 1200 : 0));
+const importKbPerMin = (a: MailAccount) => Number(process.env.AINBOX_MAIL_IMPORT_KB_PER_MIN ?? (a.provider === "gmail" ? 1200 : 0));
 
 interface Live {
   client?: ImapFlow;

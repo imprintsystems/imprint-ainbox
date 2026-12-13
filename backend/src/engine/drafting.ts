@@ -218,7 +218,7 @@ export async function learnRuleFromEdit(
   log(store, "lens", `Learned from your edit: ${r.rule}`);
   if (!person.sample) {
     const to = person.scope === "work" ? person.displayName : "a personal contact";
-    lens.origin.savedToImprint = await record(r.rule, `Learned in Imprint Inbox from an edit of a ${CHANNEL_NAME[channel] ?? channel} reply to ${to}.`).catch(() => false);
+    lens.origin.savedToImprint = await record(r.rule, `Learned in AInbox from an edit of a ${CHANNEL_NAME[channel] ?? channel} reply to ${to}.`).catch(() => false);
   }
   return lens;
 }

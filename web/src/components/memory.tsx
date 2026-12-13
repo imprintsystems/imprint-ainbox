@@ -19,7 +19,7 @@ const VIA: Record<string, string> = {
   google: "Google sign-in",
   granola_api: "Granola key",
   beeper_server: "through Beeper",
-  matrix: "through your own Imprint server",
+  matrix: "through your own AInbox server",
   attio_oauth: "Attio sign-in",
 };
 
@@ -123,7 +123,7 @@ export function Memory({ state, act, onMenu, me, tabs = TABS, title = "Memory" }
             </div>
           )}
         </div>
-        <p className="mt-1 text-muted">{tabs === TABS ? "What Imprint learned from your edits, calls and files. Work and personal never mix." : "What Imprint learned about how you write, your connected accounts and your Imprint account."}</p>
+        <p className="mt-1 text-muted">{tabs === TABS ? "What AInbox learned from your edits, calls and files. Work and personal never mix." : "What AInbox learned about how you write, your connected accounts and your AInbox account."}</p>
         {state.live && state.imprintConnected && (
           <p className="mt-2 flex items-center gap-1.5 text-[13px] text-muted">
             <span className={`h-1.5 w-1.5 rounded-full ${state.imprintConnected ? "bg-good" : "bg-faint"}`} />
@@ -142,7 +142,7 @@ export function Memory({ state, act, onMenu, me, tabs = TABS, title = "Memory" }
         {tab === "How you write" && (
           <Box>
             {writing.map((l) => <LensCard key={l.id} lens={l} act={act} />)}
-            {!writing.length && <Empty>Nothing yet. Change a draft's wording and Imprint keeps the habit here.</Empty>}
+            {!writing.length && <Empty>Nothing yet. Change a draft's wording and AInbox keeps the habit here.</Empty>}
           </Box>
         )}
         {tab === "How you decide" && (
@@ -206,7 +206,7 @@ export function Memory({ state, act, onMenu, me, tabs = TABS, title = "Memory" }
                 <ul className="mt-1 list-disc space-y-0.5 pl-5 text-[13px] text-muted">{e.styleNotes.map((n) => <li key={n}>{n}</li>)}</ul>
               </div>
             ))}
-            {!state.examples.length && <Empty>No past proposals yet. Imprint asks for 3 on your first deal chat.</Empty>}
+            {!state.examples.length && <Empty>No past proposals yet. AInbox asks for 3 on your first deal chat.</Empty>}
           </Box>
         )}
         {tab === "Never" && (

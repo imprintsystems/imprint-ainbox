@@ -1,6 +1,8 @@
 import { keyIdOf } from "@ainbox/remote";
 export interface RemoteState {
     relayUrl: string;
+    /** The website the phone opens, as the relay names it in its links (its PUBLIC_URL). */
+    website?: string;
     token?: string;
     email?: string;
     link?: {

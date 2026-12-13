@@ -7,9 +7,9 @@
 //! - .deb / .rpm: installing asks for the computer's password, so only when the owner picks
 //!   "Update to …" in the tray.
 //!
-//! IMPRINT_DESKTOP_UPDATE_URL replaces the address (the update test), IMPRINT_DESKTOP_UPDATE_DELAY the
-//! first wait in seconds, IMPRINT_DESKTOP_NO_UPDATES turns updates off. Debug builds check only with
-//! IMPRINT_DESKTOP_UPDATE_URL.
+//! AINBOX_DESKTOP_UPDATE_URL replaces the address (the update test), AINBOX_DESKTOP_UPDATE_DELAY the
+//! first wait in seconds, AINBOX_DESKTOP_NO_UPDATES turns updates off. Debug builds check only with
+//! AINBOX_DESKTOP_UPDATE_URL.
 
 use crate::{window, Shared};
 use std::time::{Duration, Instant};
@@ -39,7 +39,7 @@ fn set_item(s: &Shared, text: &str, enabled: bool) {
 
 fn updater(app: &AppHandle) -> Result<Updater, String> {
     let mut b = app.updater_builder();
-    if let Ok(u) = std::env::var("IMPRINT_DESKTOP_UPDATE_URL") {
+    if let Ok(u) = std::env::var("AINBOX_DESKTOP_UPDATE_URL") {
         b = b.endpoints(vec![Url::parse(&u).map_err(|e| e.to_string())?]).map_err(|e| e.to_string())?;
     }
     b.build().map_err(|e| e.to_string())
@@ -136,10 +136,10 @@ fn window_open(app: &AppHandle) -> bool {
 /// The background check: a minute after start, then every 6 hours; an installed update restarts the
 /// app the first time its window is closed.
 pub fn watch(app: AppHandle, s: Shared) {
-    if std::env::var_os("IMPRINT_DESKTOP_NO_UPDATES").is_some() || (cfg!(debug_assertions) && std::env::var_os("IMPRINT_DESKTOP_UPDATE_URL").is_none()) {
+    if std::env::var_os("AINBOX_DESKTOP_NO_UPDATES").is_some() || (cfg!(debug_assertions) && std::env::var_os("AINBOX_DESKTOP_UPDATE_URL").is_none()) {
         return;
     }
-    let first = std::env::var("IMPRINT_DESKTOP_UPDATE_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
+    let first = std::env::var("AINBOX_DESKTOP_UPDATE_DELAY").ok().and_then(|v| v.parse().ok()).unwrap_or(60);
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_secs(first));
         loop {

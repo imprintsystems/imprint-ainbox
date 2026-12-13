@@ -27,7 +27,7 @@ const fake = createServer((req, res) => {
   });
 });
 await new Promise<void>((r) => fake.listen(0, "127.0.0.1", r));
-process.env.IMPRINT_SLACK_MOCK = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
+process.env.AINBOX_SLACK_MOCK = `http://127.0.0.1:${(fake.address() as AddressInfo).port}`;
 
 const { OwnerAuth } = await import("@/auth/owner");
 const { buildApp } = await import("@/server");

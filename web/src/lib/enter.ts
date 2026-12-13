@@ -6,7 +6,7 @@ import { useEffect, useState } from "react";
 
 export type EnterMode = "short" | "long";
 
-const key = (channel: string) => `imprint:enter:${channel}`;
+const key = (channel: string) => `ainbox:enter:${channel}`;
 export const defaultEnterMode = (channel: string): EnterMode => (channel === "gmail" ? "long" : "short");
 
 function saved(channel: string): EnterMode {

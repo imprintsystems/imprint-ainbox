@@ -98,9 +98,9 @@ const WHO: Record<string, string> = { live: "TypeSafe", local: "your model serve
 function sharing({ sorting, drafts }: Snapshot["setup"]): string {
   const sorter = WHO[sorting];
   const writer = WHO[drafts];
-  if (sorter && sorter === writer) return `Imprint sends the text of recent conversations to ${sorter} to sort them and write drafts.`;
+  if (sorter && sorter === writer) return `AInbox sends the text of recent conversations to ${sorter} to sort them and write drafts.`;
   const parts = [sorter && `to ${sorter} to sort them`, writer && `to ${writer} to write drafts`].filter(Boolean);
-  return parts.length ? `Imprint sends the text of recent conversations ${parts.join(", and ")}.` : "Imprint sorts recent conversations and writes drafts.";
+  return parts.length ? `AInbox sends the text of recent conversations ${parts.join(", and ")}.` : "AInbox sorts recent conversations and writes drafts.";
 }
 
 export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => void }) {
@@ -133,7 +133,7 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
       {step === "you" && (
         <div className="rise" data-step="you">
           <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Set up your inbox.</h1>
-          <p className="mt-4 text-[17px] text-muted">Imprint reads your recent conversations, shows what needs you, and has drafts ready. You press send.</p>
+          <p className="mt-4 text-[17px] text-muted">AInbox reads your recent conversations, shows what needs you, and has drafts ready. You press send.</p>
           <label className="mt-10 block text-[13px] text-muted" htmlFor="owner-name">Your name</label>
           <input id="owner-name" value={name} onChange={(e) => setName(e.target.value)} placeholder="First and last name" autoComplete="name" className="mt-2 w-full rounded-xl bg-surface px-4 py-3 text-[15px] outline-none" />
           <p className="mt-8 text-[13px] text-muted">What do you do?</p>
@@ -179,11 +179,11 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
 
       {step === "reading" && (
         <div className="rise" data-step="reading">
-          <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">How Imprint reads your messages.</h1>
+          <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">How AInbox reads your messages.</h1>
           <div className="mt-10 grid gap-2">
             {[
               { on: false, title: "Sort and draft", text: `${sharing(state.setup)} Up to 100 conversations sorted and 40 drafts a day.` },
-              { on: true, title: "Just my inbox", text: "Nothing leaves your own inbox to sort your conversations. Imprint writes a draft only when you ask for one." },
+              { on: true, title: "Just my inbox", text: "Nothing leaves your own inbox to sort your conversations. AInbox writes a draft only when you ask for one." },
             ].map((o) => (
               <button key={o.title} onClick={() => setPlain(o.on)} data-plain={o.on} className={`rounded-xl px-4 py-3 text-left ring-1 ${plain === o.on ? "bg-surface ring-ink" : "bg-surface ring-transparent hover:ring-line"}`}>
                 <div className="font-medium">{o.title}</div>
@@ -202,7 +202,7 @@ export function Onboarding({ state, onDone }: { state: Snapshot; onDone: () => v
       {step === "connect" && (
         <div className="rise" data-step="connect">
           <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Connect where you talk.</h1>
-          <p className="mt-4 text-[17px] text-muted">Imprint reads the last 14 days. Connect one now and the rest whenever you like.</p>
+          <p className="mt-4 text-[17px] text-muted">AInbox reads the last 14 days. Connect one now and the rest whenever you like.</p>
           <div className="mt-10 divide-y divide-line rounded-2xl bg-surface">
             <MailRow gmail={state.gmail} />
             <OAuthRow app="slack" icon="slack" name="Slack" about="Your direct messages and mentions" status={state.slack} />
@@ -330,7 +330,7 @@ function SampleSetup({ onDone }: { onDone: () => void }) {
     <div className="mx-auto max-w-[560px] px-5 pb-20 pt-16 md:pt-24">
       <ImprintLogo height={24} />
       <h1 className="mt-10 text-[34px] font-semibold leading-[1.05] tracking-[-0.03em] md:text-[44px]">Open your inbox to the work already done.</h1>
-      <p className="mt-4 text-[17px] text-muted">Connect where your conversations happen. Imprint reads the last 14 days and shows you the three things that need you now.</p>
+      <p className="mt-4 text-[17px] text-muted">Connect where your conversations happen. AInbox reads the last 14 days and shows you the three things that need you now.</p>
 
       {result === null && !scanning && (
         <>

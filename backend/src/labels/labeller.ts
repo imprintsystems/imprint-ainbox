@@ -25,8 +25,8 @@ const TRAIN_EVERY_MS = 24 * 3_600_000;
 export const RETRAIN_AFTER = 5;
 const JEV_TEACH_PER_DAY = 50;
 const JEV_UNSURE_PER_DAY = 50;
-export const APPLY = () => Number(process.env.IMPRINT_LABEL_APPLY ?? 0.65);
-export const UNSURE = () => Number(process.env.IMPRINT_LABEL_UNSURE ?? 0.35);
+export const APPLY = () => Number(process.env.AINBOX_LABEL_APPLY ?? 0.65);
+export const UNSURE = () => Number(process.env.AINBOX_LABEL_UNSURE ?? 0.35);
 
 export const labellingOn = () => embeddingsOn();
 

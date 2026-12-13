@@ -211,7 +211,7 @@ export function setImportance(store: Store, person: Person, to: "important" | "o
   }
   if (!touched.length) return null;
   const what = touched.map((h) => `“${h.label}”`).slice(0, 2).join(" and ");
-  return wantImportant ? `Imprint will count ${what} for more` : `Imprint will count ${what} for less`;
+  return wantImportant ? `AInbox will count ${what} for more` : `AInbox will count ${what} for less`;
 }
 
 const MEMORY_TTL_MS = 6 * 3_600_000;

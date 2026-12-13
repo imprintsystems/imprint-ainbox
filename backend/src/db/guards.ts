@@ -51,7 +51,7 @@ export function assertMailAction(store: Store, a: MailAction) {
   if (a.kind === "delete-draft") {
     const ours = Object.values(store.gmailThreads ?? {}).some((t) => t.draftId === a.draftId) || store.gmailSends?.some((s) => s.draftId === a.draftId);
     if (ours) return;
-    log(store, "guard_block", `Mail: deleting draft ${a.draftId} blocked, it isn't one Imprint saved`);
+    log(store, "guard_block", `Mail: deleting draft ${a.draftId} blocked, it isn't one AInbox saved`);
     throw new Gate2Error("reply_email");
   }
   if (a.kind === "send" || a.kind === "copy-to-sent") {

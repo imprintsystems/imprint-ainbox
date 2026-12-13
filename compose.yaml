@@ -1,4 +1,4 @@
-# Imprint inbox on your own server:  docker compose up -d   then open http://<server ip>:8080
+# AInbox on your own server:  docker compose up -d   then open http://<server ip>:8080
 # Settings: copy .env.example to .env (optional). Everything is kept in ./data next to this file.
 # Sign in with admin / admin right away and choose your own login (see the README).
 # From a checkout of the repository, use your own build: docker build -t ghcr.io/imprintsystems/imprint-ainbox:latest .

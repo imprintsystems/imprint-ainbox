@@ -5,7 +5,7 @@ import { ingest } from "./stitcher";
 import type { Store } from "./types";
 import { snapshot } from "./view";
 
-// IMPRINT_DEMO=true: a made-up inbox for showing Imprint, without WhatsApp or LinkedIn bridges.
+// AINBOX_DEMO=true: a made-up inbox for showing Imprint, without WhatsApp or LinkedIn bridges.
 let store: Store;
 beforeEach(() => {
   store = emptyStore();
@@ -15,7 +15,7 @@ beforeEach(() => {
   process.env.DRY_RUN = "false";
 });
 afterEach(() => {
-  delete process.env.IMPRINT_DEMO;
+  delete process.env.AINBOX_DEMO;
   process.env.DRY_RUN = "true";
 });
 
@@ -26,7 +26,7 @@ const mia = () => {
 
 describe("demo inbox", () => {
   it("keeps a WhatsApp reply in Imprint, shown in the chat, recorded like a dry run", async () => {
-    process.env.IMPRINT_DEMO = "true";
+    process.env.AINBOX_DEMO = "true";
     const p = mia();
     await sendOwn(store, p, "whatsapp", "Sure, Tuesday?");
     expect(store.outbox[0]).toMatchObject({ channel: "whatsapp", dryRun: true });

@@ -35,7 +35,7 @@ export function layoutFromEnv(env: NodeJS.ProcessEnv = process.env): Layout {
     },
     backendEntry: env.AINBOX_BACKEND_ENTRY ?? "/app/backend/dist/server.js",
     webDist: env.AINBOX_WEB_DIST ?? "/app/web/dist",
-    deviceName: env.AINBOX_DEVICE_NAME?.trim() || "Imprint inbox",
+    deviceName: env.AINBOX_DEVICE_NAME?.trim() || "AInbox",
   };
 }
 
