@@ -3,7 +3,7 @@ import type { Channel, Payload } from "@/engine/types";
 import type { CardView, Category, Snapshot } from "@/engine/view";
 import type { ApiResult } from "@/lib/api";
 import { Conversation, ImprintMark, type ConvActions } from "./conversation";
-import { AppIcon, Avatar, channelName } from "./icons";
+import { AppIcon, Avatar, channelName, Name } from "./icons";
 import { rowTime } from "./time";
 import { AccountChip } from "./gmail-accounts";
 import { Icon, SampleTag, Spinner, type IconName } from "./ui";
@@ -110,13 +110,13 @@ function Row({ c, now, active, onClick, onArchive, onSnooze, onDraft, showAccoun
     <div ref={ref} className={`group relative rounded-xl ${active ? "bg-sunk" : "hover:bg-sunk/60"}`}>
       <button onClick={onClick} className="flex w-full items-center gap-3 px-3 py-2.5 text-left" data-row={c.person.displayName}>
         <span className="relative shrink-0">
-          <Avatar name={c.person.displayName} hue={c.person.hue} size={40} />
+          <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={40} />
           <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-surface p-[2px]"><AppIcon app={mainChannel(c)} size={13} /></span>
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
             {unread && <span className="h-2 w-2 shrink-0 rounded-full bg-unread" aria-label="Unread" />}
-            <span className={`max-w-[70%] shrink-0 truncate ${unread ? "font-semibold" : "font-medium"}`}>{c.person.displayName}</span>
+            <span className={`max-w-[70%] shrink-0 truncate ${unread ? "font-semibold" : "font-medium"}`}><Name name={c.person.displayName} alias={c.person.alias} /></span>
             {c.person.sample && <SampleTag />}
             {c.meta.notWatched && <span className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] text-faint" title="Not watched: no AI on this conversation" data-not-watched>no AI</span>}
             {showAccount && c.person.account && <AccountChip email={c.person.account} />}
@@ -156,8 +156,8 @@ function Compose({ state, onPick, onClose }: { state: Snapshot; onPick: (personI
         <div className="max-h-[50vh] overflow-y-auto p-1.5">
           {people.map((c) => (
             <button key={c.person.id} onClick={() => onPick(c.person.id)} className="flex w-full items-center gap-3 rounded-xl px-3 py-2 text-left hover:bg-sunk">
-              <Avatar name={c.person.displayName} hue={c.person.hue} size={30} />
-              <span className="flex-1 truncate">{c.person.displayName}{c.person.company && <span className="text-muted"> · {c.person.company}</span>}</span>
+              <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={30} />
+              <span className="flex-1 truncate"><Name name={c.person.displayName} alias={c.person.alias} />{c.person.company && <span className="text-muted"> · {c.person.company}</span>}</span>
               <span className="flex gap-1">{c.channels.filter((ch) => ch === "gmail" || ch === "whatsapp" || ch === "linkedin" || ch === "slack").map((ch) => <AppIcon key={ch} app={ch} size={13} />)}</span>
             </button>
           ))}

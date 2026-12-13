@@ -7,6 +7,8 @@ interface SyncState {
     /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
     filterKey?: string;
     rooms: Record<string, RoomCache>;
+    /** When each person's global profile was last asked for their photo (avatars.ts). */
+    profiles?: Record<string, number>;
     /** Archive tags seen before their room had anyone (a first import) were dropped: read again, once. */
     archiveRepaired?: boolean;
 }
@@ -64,14 +66,21 @@ export declare function mx<T>(store: Store, method: string, path: string, body?:
 export declare function sendText(store: Store, roomId: string, text: string, replyTo?: string): Promise<void>;
 /**
  * A photo or file of a chat, from the inbox's Matrix server (authenticated media, Matrix 1.11). With
- * `thumb`, a picture scaled down to fit 800 px when the server makes one, else the file itself.
+ * `thumb`, a picture scaled down to fit `size` px (cropped square when small: photos of people) when the
+ * server makes one, else the file itself.
  */
-export declare function matrixMedia(store: Store, mxc: string, thumb?: boolean): Promise<globalThis.Response>;
+export declare function matrixMedia(store: Store, mxc: string, thumb?: boolean, size?: number): Promise<globalThis.Response>;
 /** Apply one /sync response. Exported for tests; returns the rooms that produced messages. */
 export interface SyncIo {
     join(roomId: string): Promise<void>;
     /** Latest messages of a room, newest first (GET /rooms/{id}/messages?dir=b). */
     messages(roomId: string): Promise<MatrixEvent[]>;
+    /** Latest reactions of a room, newest first. */
+    reactions?(roomId: string): Promise<MatrixEvent[]>;
+    /** A room's whole state (GET /rooms/{id}/state): its members' photos, once. */
+    state?(roomId: string): Promise<MatrixEvent[]>;
+    /** A user's global photo (GET /profile/{id}/avatar_url). */
+    profileAvatar?(userId: string): Promise<string | undefined>;
     /** A user's global display name (GET /profile/{id}/displayname). */
     profileName?(userId: string): Promise<string | undefined>;
     /** The owner's own ghosts when known for sure (WhatsApp: from the bridge, see bridges/own.ts). */

@@ -1,5 +1,7 @@
 import type { Store } from "@/engine/types";
 import { type MatrixEvent } from "./rooms";
+/** The same emoji with or without the emoji-style mark (WhatsApp sends "👍️", pickers "👍"). */
+export declare const sameEmoji: (a: string, b: string) => boolean;
 /** Who sent an event, as the room knows them. */
 export type Who = (sender: string) => {
     own: boolean;

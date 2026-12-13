@@ -3,7 +3,7 @@ import { relationshipFrom } from "@/lib/shared";
 import type { Lens, Scope } from "@/engine/types";
 import type { Snapshot } from "@/engine/view";
 import type { ApiResult } from "@/lib/api";
-import { AppIcon, Avatar, channelName } from "./icons";
+import { AppIcon, Avatar, channelName, Name } from "./icons";
 import type { Me } from "@/lib/api";
 import { Account } from "./account";
 import { Models } from "./models";
@@ -161,9 +161,9 @@ export function Memory({ state, act, onMenu, me, tabs = TABS, title = "Memory" }
           <Box>
             {people.map((c) => (
               <div key={c.person.id} className="flex items-center gap-3 px-4 py-3">
-                <Avatar name={c.person.displayName} hue={c.person.hue} size={30} />
+                <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={30} />
                 <div className="min-w-0 flex-1">
-                  <div className="font-medium">{c.person.displayName}</div>
+                  <div className="font-medium"><Name name={c.person.displayName} alias={c.person.alias} /></div>
                   <div className="truncate text-[14px] text-muted">
                     {c.person.role || c.person.company ? `${c.person.role ?? "Works"}${c.person.company ? ` at ${c.person.company}` : ""}` : (relationshipFrom(c.person.memory?.facts ?? []) ?? (scope === "personal" ? "Personal contact" : "Contact"))}
                     {c.person.crmRecordId && scope === "work" ? " · in Attio" : ""}
@@ -188,7 +188,7 @@ export function Memory({ state, act, onMenu, me, tabs = TABS, title = "Memory" }
           <Box>
             {ongoing.map((c) => (
               <div key={c.person.id} className="flex items-start gap-3 px-4 py-3">
-                <Avatar name={c.person.displayName} hue={c.person.hue} size={30} />
+                <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={30} />
                 <div className="min-w-0 flex-1">
                   <div className="flex items-center gap-2"><span className="font-medium">{c.person.displayName}</span>{c.loop.decayLabel && <span className="text-[12px] text-warn">{c.loop.decayLabel}</span>}</div>
                   <div className="text-[14px] text-muted">{c.loop.state === "waiting_on" ? `${c.loop.summary}. ${c.loop.waitingLabel ?? ""}` : c.loop.summary}</div>

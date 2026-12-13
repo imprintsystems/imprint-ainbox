@@ -10,7 +10,7 @@ import type { ApiResult } from "@/lib/api";
 import { enterHint, sendsOnEnter, touchOnly, useEnterMode } from "@/lib/enter";
 import { AutoText } from "./artifacts";
 import { Bubble, defaultChannel, ImprintMark, ownChannels, type OwnChannel } from "./conversation";
-import { AppIcon, Avatar, channelName } from "./icons";
+import { AppIcon, Avatar, channelName, hueOf, Name } from "./icons";
 import { LabelChip, LabelMenu, labelName } from "./labels";
 import { labelsOnFor, threadDividers, useMail } from "./mail";
 import { EmojiPicker } from "./emoji";
@@ -328,9 +328,9 @@ export function Thread({
     <section className="flex h-full min-h-0 flex-col" data-thread={person.displayName}>
       <header className="flex items-center gap-3 px-5 pb-3 pt-4">
         {onBack && <button onClick={onBack} className="-ml-1 mr-1 mt-1 text-[22px] leading-none text-muted" aria-label="Back">‹</button>}
-        <Avatar name={person.displayName} hue={person.hue} size={36} />
+        <Avatar name={person.displayName} hue={person.hue} src={person.avatar} alias={person.alias} size={36} />
         <div className="min-w-0 flex-1">
-          <div className="truncate font-semibold">{person.displayName}</div>
+          <div className="truncate font-semibold"><Name name={person.displayName} alias={person.alias} /></div>
           <div className="flex min-w-0 items-center gap-1.5 text-[13px] text-muted">
             <AppIcon app={headerChannel} size={13} />
             <span className="shrink-0">{channelName(headerChannel)}{person.company ? ` · ${person.company}` : ""}</span>
@@ -404,10 +404,22 @@ export function Thread({
 
       <div ref={scroller} className="min-h-0 flex-1 overflow-y-auto px-5 pb-4">
         {mail.earlierButton}
-        {mail.rows.map(({ sig, old }) => {
+        {mail.rows.map(({ sig, old }, i) => {
           const label = dayLabel(sig.occurredAt, state.now);
           const sep = label !== lastDay;
           lastDay = label;
+          // Group chats: who wrote it, WhatsApp-like; the name and photo only on the first of a run.
+          const prev = mail.rows[i - 1]?.sig;
+          const sender =
+            person.group && sig.direction === "inbound"
+              ? {
+                  name: sig.author ?? "Someone",
+                  hue: hueOf(sig.authorId ?? sig.author ?? ""),
+                  avatar: sig.authorId ? state.avatars[sig.authorId] : undefined,
+                  alias: sig.authorId ? state.aliases[sig.authorId] : undefined,
+                  first: sep || !prev || prev.direction !== "inbound" || (prev.authorId ?? prev.author) !== (sig.authorId ?? sig.author),
+                }
+              : undefined;
           return (
             <Fragment key={sig.id}>
               {sep && <div className="pb-2 pt-5 text-center text-[12px] text-faint">{label}</div>}
@@ -421,6 +433,7 @@ export function Thread({
                   quoted={sig.replyTo ? byId.get(sig.replyTo) : undefined}
                   onReply={canQuote && sig.channel === "whatsapp" && sig.externalId.startsWith("matrix-") ? () => startReply(sig) : undefined}
                   onReact={(sig.channel === "whatsapp" || sig.channel === "linkedin") && sig.externalId.startsWith("matrix-") ? (key) => void react(sig, key) : undefined}
+                  sender={sender}
                 />
               </div>
             </Fragment>

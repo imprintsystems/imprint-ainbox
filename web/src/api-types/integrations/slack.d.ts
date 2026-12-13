@@ -34,6 +34,8 @@ export interface SlackUser {
     name: string;
     email?: string;
     bot: boolean;
+    /** Their profile photo (72 px, on Slack's image server). */
+    avatar?: string;
 }
 interface SlackMessage {
     ts: string;
@@ -59,5 +61,7 @@ export declare function syncSlack(store: Store, force?: boolean): Promise<void>;
  */
 export declare function signalsFromGroupDm(me: string, groupName: string, messages: SlackMessage[], users: Map<string, SlackUser>, channel: string): RawSignal[];
 export declare function pullSlack(store: Store, call: SlackCall, me?: string): Promise<void>;
+/** Slack's own image servers only: the only addresses GET /api/media?avatar=1 fetches for Slack. */
+export declare function isSlackAvatar(url: string): boolean;
 export declare function sendSlack(store: Store, to: string, text: string): Promise<void>;
 export {};

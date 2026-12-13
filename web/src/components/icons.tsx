@@ -1,3 +1,4 @@
+import { useState } from "react";
 import type { Channel } from "@/engine/types";
 
 const NAMES: Record<Channel | "gdrive", string> = {
@@ -84,14 +85,52 @@ export function AppIcon({ app, size = 16 }: { app: Channel | "gdrive"; size?: nu
   }
 }
 
-export function Avatar({ name, hue, size = 32 }: { name: string; hue: number; size?: number }) {
+/** Someone's photo (Person.avatar, Snapshot.avatars), small and square, through the inbox. */
+export const avatarUrl = (src: string) => `/api/media?src=${encodeURIComponent(src)}&avatar=1`;
+
+/** A stable colour for someone known only by an id (a group's author). */
+export function hueOf(id: string): number {
+  let h = 0;
+  for (const c of id) h = (h * 31 + c.charCodeAt(0)) % 360;
+  return h;
+}
+
+/** Only a phone number: WhatsApp shows the name they set for themselves next to it ("~Alias"). */
+export const isNumber = (name: string) => /^\+?[\d\s().-]{5,}$/.test(name.trim());
+
+/** Their name; for someone known only by their number, the number and the name they set ("+41 79 … ~Anna"). */
+export function Name({ name, alias }: { name: string; alias?: string }) {
+  if (!alias || !isNumber(name)) return <>{name}</>;
+  return (
+    <>
+      {name} <span className="font-normal text-muted" data-alias>~{alias}</span>
+    </>
+  );
+}
+
+/** Their photo when there is one (WhatsApp, LinkedIn, Slack), else their initial on their colour: from the name
+ *  they set themselves when the name is only a number, and a silhouette when there is no letter at all. */
+export function Avatar({ name, hue, size = 32, src, alias }: { name: string; hue: number; size?: number; src?: string; alias?: string }) {
+  const [broken, setBroken] = useState<string | null>(null);
+  if (src && broken !== src)
+    return <img src={avatarUrl(src)} alt="" width={size} height={size} loading="lazy" onError={() => setBroken(src)} className="shrink-0 rounded-full bg-sunk object-cover" style={{ width: size, height: size }} aria-hidden data-avatar-photo />;
+  const letter = (isNumber(name) ? (alias ?? "") : name).match(/\p{L}|\p{N}|\p{Extended_Pictographic}/u)?.[0];
+  if (!letter)
+    return (
+      <span className="avatar inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, "--hue": hue } as React.CSSProperties} aria-hidden data-avatar-silhouette>
+        <svg width={size * 0.56} height={size * 0.56} viewBox="0 0 24 24" fill="currentColor">
+          <circle cx="12" cy="8.5" r="4" />
+          <path d="M4 20.5c1.3-3.8 4.3-5.8 8-5.8s6.7 2 8 5.8z" />
+        </svg>
+      </span>
+    );
   return (
     <span
       className="avatar inline-flex shrink-0 items-center justify-center rounded-full font-medium"
       style={{ width: size, height: size, fontSize: size * 0.42, "--hue": hue } as React.CSSProperties}
       aria-hidden
     >
-      {name[0]}
+      {letter.toUpperCase()}
     </span>
   );
 }

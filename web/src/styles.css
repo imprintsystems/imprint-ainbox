@@ -54,6 +54,11 @@ input {
   color: hsl(var(--hue) 70% 84%);
 }
 
+/* A group message's author, in their avatar's colour (WhatsApp-like). */
+.sender {
+  color: hsl(var(--hue) 70% 72%);
+}
+
 .tabular {
   font-variant-numeric: tabular-nums;
 }

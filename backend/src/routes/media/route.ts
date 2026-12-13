@@ -2,8 +2,10 @@ import { db } from "@/db/store";
 import { matrixMedia } from "@/matrix/client";
 import { mailFile } from "@/mail/files";
 import { parseMailSrc } from "@/mail/parse";
+import { isSlackAvatar } from "@/integrations/slack";
 
 // GET /api/media?src=<Attachment.src>[&thumb=1][&download=1]: a photo or file of a message.
+// GET /api/media?src=<Person.avatar | Store.avatars value>&avatar=1: someone's photo, small and square.
 //   mxc://...   WhatsApp and LinkedIn, from the inbox's Matrix server (only files of messages in the inbox)
 //   mail:...    email, read from the mailbox (only files the import listed)
 // The page shows pictures, videos and voice messages from here, so these come back inline; anything
@@ -17,6 +19,7 @@ export async function GET(req: Request) {
   const thumb = url.searchParams.get("thumb") === "1";
   const download = url.searchParams.get("download") === "1";
   try {
+    if (url.searchParams.get("avatar") === "1") return await avatar(req, src);
     if (src.startsWith("mxc://")) {
       const known = db().signals.find((s) => s.media?.some((a) => a.src === src));
       if (!known) return Response.json({ error: "File not found" }, { status: 404 });
@@ -63,4 +66,20 @@ export function serve(req: Request, bytes: Buffer, type: string, name: string | 
     return new Response(new Uint8Array(bytes.subarray(start, end + 1)), { status: 206, headers });
   }
   return new Response(new Uint8Array(bytes), { headers });
+}
+
+/** Only photos the inbox has for someone (a person, or a group author), never any other address. */
+async function avatar(req: Request, src: string): Promise<Response> {
+  const store = db();
+  const known = store.people.some((p) => p.avatar === src) || Object.values(store.avatars ?? {}).includes(src);
+  if (!known) return Response.json({ error: "Photo not found" }, { status: 404 });
+  if (src.startsWith("mxc://")) {
+    const res = await matrixMedia(store, src, true, 96);
+    return serve(req, Buffer.from(await res.arrayBuffer()), res.headers.get("content-type") || "image/jpeg", undefined, false);
+  }
+  if (!isSlackAvatar(src)) return Response.json({ error: "Photo not found" }, { status: 404 });
+  const res = await fetch(src, { signal: AbortSignal.timeout(15_000), redirect: "error" });
+  const type = res.headers.get("content-type") ?? "";
+  if (!res.ok || !/^image\/(png|jpe?g|gif|webp)$/.test(type)) return Response.json({ error: "Photo not available" }, { status: 404 });
+  return serve(req, Buffer.from(await res.arrayBuffer()), type, undefined, false);
 }

@@ -6,7 +6,7 @@ import type { CardView, Snapshot } from "@/engine/view";
 import type { ApiResult } from "@/lib/api";
 import { isEmptyFilter, matchesFilter } from "@/lib/shared";
 import { ImprintMark } from "./conversation";
-import { AppIcon, Avatar, channelName } from "./icons";
+import { AppIcon, Avatar, channelName, Name } from "./icons";
 import { LabelChip, LabelMenu, labelName } from "./labels";
 import type { ListView } from "./nav";
 import { Thread } from "./thread";
@@ -57,13 +57,13 @@ function Row({ c, state, now, active, hide, onClick, onArchive }: { c: CardView;
     <div ref={ref} className={`group relative rounded-xl ${active ? "bg-sunk" : "hover:bg-sunk/60"}`}>
       <button onClick={onClick} className="flex w-full items-center gap-3.5 px-3 py-3 text-left" data-row={c.person.displayName} data-row-app={mainChannel(c)}>
         <span className="relative shrink-0">
-          <Avatar name={c.person.displayName} hue={c.person.hue} size={40} />
+          <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={40} />
           <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-surface p-[2px]"><AppIcon app={mainChannel(c)} size={13} /></span>
         </span>
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-1.5">
             {unread && <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-unread" aria-label="Unread" />}
-            <span className={`min-w-0 flex-1 truncate ${unread ? "font-semibold" : "font-medium"}`}>{c.person.displayName}</span>
+            <span className={`min-w-0 flex-1 truncate ${unread ? "font-semibold" : "font-medium"}`}><Name name={c.person.displayName} alias={c.person.alias} /></span>
             {c.meta.notWatched && <span className="shrink-0 rounded-full border border-line px-1.5 text-[10.5px] text-faint" title="Not watched: no AI on this conversation" data-not-watched>no AI</span>}
             <span className={`tabular shrink-0 text-[12px] ${unread ? "text-ink" : "text-faint"} group-hover:invisible`}>{rowTime(lastOf(c).occurredAt, now)}</span>
           </div>

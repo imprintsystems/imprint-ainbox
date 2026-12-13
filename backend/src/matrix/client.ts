@@ -10,10 +10,11 @@ import { ACTIVE_STATES, type Loop, type Person, type Signal, type Store } from "
 import { inboxConfig, type BridgeName } from "@/config";
 import { finishPull, openOrClose } from "@/integrations/pipeline";
 import { ownRemoteIds } from "@/bridges/login";
-import { savedNameOf } from "@/bridges/names";
+import { aliasOf, savedNameOf } from "@/bridges/names";
 import { ownWhatsAppLid } from "@/bridges/own";
 import { normPhone } from "@/engine/stitcher";
 import { applyMutes, applyReceipts, applyRoomAccountData, ARCHIVE_TAG, logRemote, mutedRooms, personOfRoom, roomOf } from "./remote-state";
+import { applyAvatars, wantedProfiles } from "./avatars";
 import { applyReactions, sameEmoji, type Who } from "./reactions";
 import { applyState, contactOf, groupOf, isBridgeBot, ghostOf, isOwn, otherOf, ownGhostsOf, signalsFromGroup, signalsFromRoom, type MatrixEvent, type Own, type RoomCache } from "./rooms";
 
@@ -22,6 +23,8 @@ const FINISH_EVERY_MS = 10_000;
 const LONG_POLL_MS = 30_000;
 /** Rooms recognised as chats after their messages went by in /sync are read once with /messages, this many per step. */
 const CATCH_UP_PER_STEP = 40;
+/** Global profiles asked for a photo per step (avatars.ts). */
+const PROFILES_PER_STEP = 30;
 
 interface SyncState {
   since: string | null;
@@ -29,6 +32,8 @@ interface SyncState {
   /** The FILTER the saved filterId was made from: a changed FILTER makes a new one. */
   filterKey?: string;
   rooms: Record<string, RoomCache>;
+  /** When each person's global profile was last asked for their photo (avatars.ts). */
+  profiles?: Record<string, number>;
   /** Archive tags seen before their room had anyone (a first import) were dropped: read again, once. */
   archiveRepaired?: boolean;
 }
@@ -92,9 +97,10 @@ const MXC = /^mxc:\/\/([A-Za-z0-9.:[\]-]+)\/([A-Za-z0-9_-]+)$/;
 
 /**
  * A photo or file of a chat, from the inbox's Matrix server (authenticated media, Matrix 1.11). With
- * `thumb`, a picture scaled down to fit 800 px when the server makes one, else the file itself.
+ * `thumb`, a picture scaled down to fit `size` px (cropped square when small: photos of people) when the
+ * server makes one, else the file itself.
  */
-export async function matrixMedia(store: Store, mxc: string, thumb = false): Promise<globalThis.Response> {
+export async function matrixMedia(store: Store, mxc: string, thumb = false, size = 800): Promise<globalThis.Response> {
   const m = mxc.match(MXC);
   if (!m) throw new Error("Not a chat file address");
   const cfg = inboxConfig();
@@ -104,7 +110,7 @@ export async function matrixMedia(store: Store, mxc: string, thumb = false): Pro
   };
   const at = `${encodeURIComponent(m[1])}/${encodeURIComponent(m[2])}`;
   if (thumb) {
-    const r = await get(`/_matrix/client/v1/media/thumbnail/${at}?width=800&height=800&method=scale`).catch(() => null);
+    const r = await get(`/_matrix/client/v1/media/thumbnail/${at}?width=${size}&height=${size}&method=${size < 200 ? "crop" : "scale"}`).catch(() => null);
     if (r?.ok) return r;
     await r?.body?.cancel().catch(() => undefined);
   }
@@ -121,9 +127,9 @@ const FILTER = {
   room: {
     account_data: { types: ["m.tag", "m.marked_unread", "com.famedly.marked_unread"] },
     ephemeral: { types: ["m.receipt"] },
-    state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+    state: { lazy_load_members: true, types: ["m.room.member", "m.room.name", "m.room.avatar", "m.bridge", "uk.half-shot.bridge"] },
     // Reactions, and redactions (a reaction taken back): matrix/reactions.ts.
-    timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.reaction", "m.room.redaction", "m.room.member", "m.room.name", "m.bridge", "uk.half-shot.bridge"] },
+    timeline: { limit: 20, types: ["m.room.message", "m.sticker", "m.reaction", "m.room.redaction", "m.room.member", "m.room.name", "m.room.avatar", "m.bridge", "uk.half-shot.bridge"] },
   },
 };
 
@@ -162,6 +168,10 @@ export interface SyncIo {
   messages(roomId: string): Promise<MatrixEvent[]>;
   /** Latest reactions of a room, newest first. */
   reactions?(roomId: string): Promise<MatrixEvent[]>;
+  /** A room's whole state (GET /rooms/{id}/state): its members' photos, once. */
+  state?(roomId: string): Promise<MatrixEvent[]>;
+  /** A user's global photo (GET /profile/{id}/avatar_url). */
+  profileAvatar?(userId: string): Promise<string | undefined>;
   /** A user's global display name (GET /profile/{id}/displayname). */
   profileName?(userId: string): Promise<string | undefined>;
   /** The owner's own ghosts when known for sure (WhatsApp: from the bridge, see bridges/own.ts). */
@@ -204,6 +214,7 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
   const own: Own = { remoteIds, ghosts: ownGhostsOf(Object.values(state.rooms), server) };
   for (const g of io.ownGhosts?.() ?? []) own.ghosts!.add(g);
   repairOwnMessages(store, own.ghosts!);
+  let renamed = false;
   // A contact renamed by the bridge (names from the phone's contacts arrive after the chats). Seen on a real
   // account: the DM room kept the number as the member name while the contact's global profile had the name.
   for (const room of Object.values(state.rooms)) {
@@ -212,6 +223,12 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     const person = store.people.find((p) => [...p.identifiers.phones, ...p.identifiers.linkedin, ...(p.identifiers.whatsapp ?? [])].includes(c.route));
     if (!person) continue;
     const saved = c.channel === "whatsapp" ? savedNameOf([...person.identifiers.phones, ...(person.identifiers.whatsapp ?? [])]) : undefined;
+    // The name they set for themselves, shown by their number when the owner hasn't saved them.
+    const alias = c.channel === "whatsapp" && !saved ? aliasOf([...person.identifiers.phones, ...(person.identifiers.whatsapp ?? [])]) : undefined;
+    if (person.alias !== alias) {
+      person.alias = alias;
+      renamed = true;
+    }
     if (saved) {
       if (person.displayName !== saved) person.displayName = saved;
       continue;
@@ -225,13 +242,21 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     }
     if (name && !looksUnnamed(name)) person.displayName = name;
   }
-  // Names saved in the owner's phone contacts first, for everyone in the rooms (authors, search, rows).
+  // Names saved in the owner's phone contacts first, for everyone in the rooms (authors, search, rows);
+  // the people who wrote in a group and are only a number get the name they set for themselves.
+  const authors = new Set(store.signals.map((s) => s.authorId).filter(Boolean));
   for (const room of Object.values(state.rooms))
     for (const u of Object.keys(room.members)) {
       const g = ghostOf(u, server);
       if (g?.bridge !== "whatsapp") continue;
-      const saved = savedNameOf([/^\d{6,}$/.test(g.remoteId) ? normPhone(g.remoteId) : `whatsapp-${g.remoteId}`]);
+      const key = /^\d{6,}$/.test(g.remoteId) ? normPhone(g.remoteId) : `whatsapp-${g.remoteId}`;
+      const saved = savedNameOf([key]);
       if (saved && room.members[u] !== saved) room.members[u] = saved;
+      const alias = !saved && authors.has(u) && looksUnnamed(room.members[u] ?? "") ? aliasOf([key]) : undefined;
+      if (alias && store.aliases?.[u] !== alias) {
+        (store.aliases ??= {})[u] = alias;
+        renamed = true;
+      }
     }
   const nameSenders = async (events: MatrixEvent[]) => {
     if (!io.profileName) return;
@@ -326,6 +351,38 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
     room.reactionsRead = true;
     reacted += applyReactions(store, [...events].reverse(), whoIn(room));
   }
+  // Once, after an update: each room's whole state, for its members' photos (/sync repeats only changes).
+  for (const [roomId, room] of Object.entries(state.rooms)) {
+    if (room.stateRead || !io.state) continue;
+    if (caught >= CATCH_UP_PER_STEP) {
+      catchUpPending = true;
+      break;
+    }
+    caught++;
+    const events = await io.state(roomId).catch(() => null);
+    if (!events) continue;
+    room.stateRead = true;
+    applyState(room, events, server);
+  }
+  // Photos the rooms carry first; then those they don't, from people's global profile (the bridge sets it
+  // as it refreshes them): each person at most once a day, a few per step. Only the inbox's own Matrix
+  // server is asked.
+  let pictured = applyAvatars(store, state.rooms, server, own);
+  if (io.profileAvatar) {
+    const asked = (state.profiles ??= {});
+    let n = 0;
+    for (const u of wantedProfiles(store, state.rooms, server, own)) {
+      if (n >= PROFILES_PER_STEP) break;
+      if (Date.now() - (asked[u] ?? 0) < 86_400_000) continue;
+      n++;
+      asked[u] = Date.now();
+      const pic = await io.profileAvatar(u).catch(() => undefined);
+      if (!pic?.startsWith("mxc://")) continue;
+      (store.avatars ??= {})[u] = pic;
+      pictured = true;
+    }
+    if (n) applyAvatars(store, state.rooms, server, own);
+  }
   // What the owner did in the apps themselves: archive, marked unread, read, mute.
   const changes: string[] = [];
   for (const [roomId, r] of joined) {
@@ -341,8 +398,8 @@ export async function applySync(store: Store, state: SyncState, resp: SyncRespon
   status.rooms = Object.keys(state.rooms).length;
   status.chats = Object.keys(store.chatRoutes ?? {}).filter((k) => store.chatRoutes![k].startsWith("matrix:")).length;
   if (touched.length) scheduleFinish(store);
-  // Only reactions changed: nothing else saves.
-  else if (reacted) saveStore(store);
+  // Only reactions, photos or aliases changed: nothing else saves.
+  else if (reacted || pictured || renamed) saveStore(store);
   return touched;
 }
 
@@ -511,6 +568,8 @@ export async function syncForever(signal: AbortSignal) {
         },
         profileName: (userId) => mx<{ displayname?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/displayname`).then((r) => r.displayname),
         messages: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=30&filter=${MESSAGES_FILTER}`).then((r) => r.chunk),
+        state: (roomId) => mx<MatrixEvent[]>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/state`),
+        profileAvatar: (userId) => mx<{ avatar_url?: string }>(store, "GET", `/_matrix/client/v3/profile/${encodeURIComponent(userId)}/avatar_url`).then((r) => r.avatar_url),
         reactions: (roomId) => mx<{ chunk: MatrixEvent[] }>(store, "GET", `/_matrix/client/v3/rooms/${encodeURIComponent(roomId)}/messages?dir=b&limit=50&filter=${REACTIONS_FILTER}`).then((r) => r.chunk),
       });
       await readRemoteOnce(store, state);

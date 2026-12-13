@@ -79,6 +79,10 @@ export declare function snapshot(store: Store): {
     }[];
     sampleOn: boolean;
     live: boolean;
+    /** Photos of the people writing in group chats, by Signal.authorId (GET /api/media?avatar=1). */
+    avatars: Record<string, string>;
+    /** WhatsApp group authors known only by their number: the name they set for themselves, by Signal.authorId. */
+    aliases: Record<string, string>;
     imprintConnected: boolean | null;
     gmail: {
         accounts: {

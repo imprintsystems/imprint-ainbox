@@ -150,6 +150,10 @@ export function snapshot(store: Store) {
     followups: openFollowups(store).map((f) => ({ ...f, person: store.people.find((p) => p.id === f.personId)?.displayName ?? "" })),
     sampleOn: !!store.sample?.on,
     live: !!store.chatRoutes,
+    /** Photos of the people writing in group chats, by Signal.authorId (GET /api/media?avatar=1). */
+    avatars: store.avatars ?? {},
+    /** WhatsApp group authors known only by their number: the name they set for themselves, by Signal.authorId. */
+    aliases: store.aliases ?? {},
     imprintConnected: daemonKnown(),
     gmail: (() => {
       const g = gmailStatus();

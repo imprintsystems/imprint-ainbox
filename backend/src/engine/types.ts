@@ -34,6 +34,10 @@ export interface Identifiers {
 export interface Person {
   id: string;
   displayName: string;
+  /** Their photo (a DM's contact, a group's own picture): "mxc://..." (WhatsApp, LinkedIn) or Slack's URL. */
+  avatar?: string;
+  /** WhatsApp: the name they set for themselves, shown "~Alias" when displayName is only their number. */
+  alias?: string;
   company?: string;
   role?: string;
   scope: Scope;
@@ -511,6 +515,10 @@ export interface Store {
   debug: DebugEvent[];
   simulationsRun: string[];
   chatRoutes?: Record<string, string>;
+  /** Photos of the people writing in group chats, by their chat-app id (Signal.authorId): see Person.avatar. */
+  avatars?: Record<string, string>;
+  /** WhatsApp group authors known only by their number: the name they set for themselves, by Signal.authorId. */
+  aliases?: Record<string, string>;
   gmailThreads?: Record<string, GmailThread>;
   gmailSends?: GmailSend[];
   /** 1 once Gmail people from before several accounts were given the first account. */

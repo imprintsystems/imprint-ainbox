@@ -178,6 +178,8 @@ export interface SlackUser {
   name: string;
   email?: string;
   bot: boolean;
+  /** Their profile photo (72 px, on Slack's image server). */
+  avatar?: string;
 }
 
 interface SlackMessage {
@@ -238,9 +240,16 @@ async function userOf(call: SlackCall, id: string): Promise<SlackUser> {
   const cache = (g.__slackUsers ??= new Map());
   const hit = cache.get(id);
   if (hit) return hit;
-  const r = await call<{ user: { id: string; is_bot?: boolean; deleted?: boolean; real_name?: string; name: string; profile?: { real_name?: string; display_name?: string; email?: string } } }>("users.info", { user: id });
+  const r = await call<{ user: { id: string; is_bot?: boolean; deleted?: boolean; real_name?: string; name: string; profile?: { real_name?: string; display_name?: string; email?: string; image_72?: string } } }>("users.info", { user: id });
   const u = r.user;
-  const user: SlackUser = { id: u.id, name: u.profile?.real_name || u.real_name || u.profile?.display_name || u.name, email: u.profile?.email?.toLowerCase(), bot: !!u.is_bot || id === "USLACKBOT" || !!u.deleted };
+  const pic = u.profile?.image_72;
+  const user: SlackUser = {
+    id: u.id,
+    name: u.profile?.real_name || u.real_name || u.profile?.display_name || u.name,
+    email: u.profile?.email?.toLowerCase(),
+    bot: !!u.is_bot || id === "USLACKBOT" || !!u.deleted,
+    ...(pic && isSlackAvatar(pic) ? { avatar: pic } : {}),
+  };
   cache.set(id, user);
   return user;
 }
@@ -363,7 +372,30 @@ export async function pullSlack(store: Store, call: SlackCall, me = saved()?.use
     mentioned++;
     openOrClose(store, sig, open);
   }
+  slackAvatars(store, users);
   await finishPull(store, open, `Slack: read ${read} direct messages, ${groups} group messages and ${mentioned} new mentions`);
+}
+
+/** Slack's own image servers only: the only addresses GET /api/media?avatar=1 fetches for Slack. */
+export function isSlackAvatar(url: string): boolean {
+  try {
+    const u = new URL(url);
+    return u.protocol === "https:" && (u.hostname === "avatars.slack-edge.com" || u.hostname === "secure.gravatar.com" || u.hostname.endsWith(".slack-edge.com"));
+  } catch {
+    return false;
+  }
+}
+
+/** The people's photos: group authors by Slack id, and each DM's person. */
+function slackAvatars(store: Store, users: Map<string, SlackUser>) {
+  const avatars = (store.avatars ??= {});
+  for (const u of users.values()) if (u.avatar) avatars[u.id] = u.avatar;
+  for (const p of store.people) {
+    if (p.sample || p.group) continue;
+    const pic = p.identifiers.slack?.map((id) => users.get(id)?.avatar).find(Boolean);
+    // Someone also on WhatsApp or LinkedIn keeps that photo: each app replaces only its own.
+    if (pic && !p.avatar?.startsWith("mxc://")) p.avatar = pic;
+  }
 }
 
 export async function sendSlack(store: Store, to: string, text: string) {

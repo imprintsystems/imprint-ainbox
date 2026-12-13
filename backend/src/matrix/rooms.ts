@@ -35,7 +35,13 @@ export interface RoomCache {
   media?: boolean;
   /** Room name (groups). */
   name?: string;
+  /** The room's picture (m.room.avatar): a group's photo; in a DM the bridge sets the contact's. */
+  avatar?: string;
   members: Record<string, string>;
+  /** Members' photos in this room (mxc), where they have one. */
+  avatars?: Record<string, string>;
+  /** Its whole state was read once (inboxes from before photos: avatars). */
+  stateRead?: boolean;
   heroes?: string[];
   joinedCount?: number;
   /** What the owner did in the app itself, last seen (archive, marked unread): remote-state.ts. */
@@ -77,10 +83,14 @@ export function applyState(room: RoomCache, events: MatrixEvent[], server: strin
       const membership = ev.content.membership;
       if (membership === "join" || membership === "invite") room.members[ev.state_key] = String(ev.content.displayname ?? room.members[ev.state_key] ?? "");
       else delete room.members[ev.state_key];
+      const pic = membership === "join" || membership === "invite" ? ev.content.avatar_url : undefined;
+      if (typeof pic === "string" && pic.startsWith("mxc://")) (room.avatars ??= {})[ev.state_key] = pic;
+      else if (room.avatars) delete room.avatars[ev.state_key];
       const g = ghostOf(ev.state_key, server);
       if (g) room.channel ??= g.bridge;
     }
     if (ev.type === "m.room.name" && typeof ev.content.name === "string") room.name = ev.content.name;
+    if (ev.type === "m.room.avatar") room.avatar = typeof ev.content.url === "string" && ev.content.url.startsWith("mxc://") ? ev.content.url : undefined;
     if (ev.type === "m.bridge" || ev.type === "uk.half-shot.bridge") {
       const protocol = (ev.content.protocol as { id?: string } | undefined)?.id;
       if (protocol === "whatsapp" || protocol === "linkedin") room.channel = protocol;

@@ -20,7 +20,13 @@ export interface RoomCache {
     media?: boolean;
     /** Room name (groups). */
     name?: string;
+    /** The room's picture (m.room.avatar): a group's photo; in a DM the bridge sets the contact's. */
+    avatar?: string;
     members: Record<string, string>;
+    /** Members' photos in this room (mxc), where they have one. */
+    avatars?: Record<string, string>;
+    /** Its whole state was read once (inboxes from before photos: avatars). */
+    stateRead?: boolean;
     heroes?: string[];
     joinedCount?: number;
     /** What the owner did in the app itself, last seen (archive, marked unread): remote-state.ts. */
@@ -30,6 +36,8 @@ export interface RoomCache {
     };
     /** Its archive state was read once (inboxes from before archive sync). */
     remoteRead?: boolean;
+    /** Its latest reactions were read once (inboxes from before reactions: matrix/reactions.ts). */
+    reactionsRead?: boolean;
 }
 export declare function decodeLocalpart(s: string): string;
 /** "@whatsapp_33612345678:x" -> { bridge: "whatsapp", remoteId: "33612345678" }; bots and others -> null. */

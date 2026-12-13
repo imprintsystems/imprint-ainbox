@@ -1,6 +1,6 @@
 import type { JobView } from "@/engine/jobs";
 import type { Snapshot } from "@/engine/view";
-import { AppIcon, Avatar } from "./icons";
+import { AppIcon, Avatar, Name } from "./icons";
 import { rowTime } from "./time";
 import { Icon, Spinner } from "./ui";
 
@@ -105,9 +105,9 @@ export function Jobs({ state, job, open, openChat, onMenu, act }: { state: Snaps
             <div className="mt-2 divide-y divide-line rounded-2xl border border-line">
               {chats.map((c) => (
                 <button key={c.person.id} onClick={() => openChat(c.person.id)} className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-sunk/50">
-                  <Avatar name={c.person.displayName} hue={c.person.hue} size={32} />
+                  <Avatar name={c.person.displayName} hue={c.person.hue} src={c.person.avatar} alias={c.person.alias} size={32} />
                   <div className="min-w-0 flex-1">
-                    <div className="font-medium">{c.person.displayName}</div>
+                    <div className="font-medium"><Name name={c.person.displayName} alias={c.person.alias} /></div>
                     <div className="truncate text-[13px] text-muted">{c.loop?.summary}</div>
                   </div>
                   <span className="text-[12px] text-faint">{c.loop && rowTime(c.loop.updatedAt, state.now)}</span>

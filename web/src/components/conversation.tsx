@@ -4,7 +4,7 @@ import { enterHint, sendsOnEnter, touchOnly, useEnterMode } from "@/lib/enter";
 import { INTRO_INSTRUCTION, NUDGE_INSTRUCTION, PASS_INSTRUCTION } from "@/lib/instructions";
 import type { CardView } from "@/engine/view";
 import { AutoText, BriefView, ChipIcon, chipLabel, CrmEditor, OfferEditor } from "./artifacts";
-import { AppIcon, Avatar, channelName } from "./icons";
+import { AppIcon, Avatar, channelName, Name } from "./icons";
 import { MediaList } from "./media";
 import { HoldToTalk } from "./mic";
 import { clock, dayLabel, rowTime } from "./time";
@@ -130,6 +130,7 @@ export function Bubble({
   quoted,
   onReply,
   onReact,
+  sender,
 }: {
   s: Signal;
   person: CardView["person"];
@@ -139,6 +140,8 @@ export function Bubble({
   onReply?: () => void;
   /** WhatsApp, LinkedIn: react with an emoji (the owner's own one again takes it back). */
   onReact?: (emoji: string) => void;
+  /** Group chats, someone else's message: who wrote it, WhatsApp-like (photo and name on the first of a run). */
+  sender?: { name: string; hue: number; avatar?: string; alias?: string; first: boolean };
 }) {
   const [open, setOpen] = useState(false);
   const [picking, setPicking] = useState(false);
@@ -161,9 +164,15 @@ export function Bubble({
   const media = s.media ?? [];
   const onlyMedia = media.length > 0 && !!s.mediaText && !quoted;
   const sticker = onlyMedia && media.length === 1 && !!media[0].sticker;
-  return (
-    <div className={`group/bubble my-1 flex flex-col ${mine ? "items-end" : "items-start"} ${earlier ? "opacity-75" : ""}`} data-signal={s.externalId}>
+  const by = !mine ? sender : undefined;
+  const bubble = (
+    <div className={`group/bubble flex min-w-0 flex-col ${by ? "flex-1" : "my-1"} ${mine ? "items-end" : "items-start"} ${earlier ? "opacity-75" : ""}`} data-signal={s.externalId}>
       <div className={`max-w-[78%] whitespace-pre-line rounded-2xl text-[15px] leading-snug ${sticker ? "w-[140px]" : `${onlyMedia ? "p-1" : "px-3.5 py-2"} ${media.some((a) => a.kind !== "file") ? "w-[320px]" : ""} ${mine ? "bg-accent text-accent-ink" : "bg-sunk text-ink"}`}`}>
+        {by?.first && !sticker && (
+          <div className={`sender mb-0.5 text-[13px] font-semibold ${onlyMedia ? "px-2 pt-1" : ""}`} style={{ "--hue": by.hue } as React.CSSProperties} data-sender>
+            <Name name={by.name} alias={by.alias} />
+          </div>
+        )}
         {s.subject && s.channel !== "gmail" && <div className={`mb-0.5 text-[13px] font-semibold ${mine ? "text-accent-ink/80" : "text-ink/80"}`}>{s.subject}</div>}
         {quoted && <Quote q={quoted} person={person} mine={mine} />}
         {media.length > 0 && <div className={s.mediaText ? "" : "mb-1.5"}><MediaList media={media} mine={mine} /></div>}
@@ -173,7 +182,7 @@ export function Bubble({
       {s.reactions && s.reactions.length > 0 && <Reactions reactions={s.reactions} onPick={onReact} mine={mine} />}
       <div className="relative mt-0.5 flex items-center gap-1 px-1 text-[11px] text-faint">
         <AppIcon app={s.channel} size={11} />
-        {mine ? "You" : (s.author ?? person.displayName).split(" ")[0]} · {clock(s.occurredAt)}
+        {by ? clock(s.occurredAt) : `${mine ? "You" : (s.author ?? person.displayName).split(" ")[0]} · ${clock(s.occurredAt)}`}
         {onReply && (
           <button onClick={onReply} className="ml-1 rounded px-1 opacity-0 hover:text-ink focus:opacity-100 group-hover/bubble:opacity-100 [@media(hover:none)]:opacity-100" title="Reply to this message" data-reply>
             Reply
@@ -189,6 +198,14 @@ export function Bubble({
         )}
       </div>
       {footer}
+    </div>
+  );
+  if (!by) return bubble;
+  // The photo by the first message of each run, an empty column of the same width by the next ones.
+  return (
+    <div className={`flex items-start gap-2 ${by.first ? "mt-2.5" : "mt-0.5"} mb-0.5`}>
+      <div className="w-7 shrink-0">{by.first && <Avatar name={by.name} hue={by.hue} src={by.avatar} alias={by.alias} size={28} />}</div>
+      {bubble}
     </div>
   );
 }
@@ -643,10 +660,10 @@ export function Conversation({
     <section className="flex h-full min-h-0 flex-col">
       <header className="flex items-center gap-3 border-b border-line/60 px-5 py-3">
         {onBack && <button onClick={onBack} className="-ml-1 mr-1 text-[22px] leading-none text-muted" aria-label="Back">‹</button>}
-        <Avatar name={person.displayName} hue={person.hue} size={36} />
+        <Avatar name={person.displayName} hue={person.hue} src={person.avatar} alias={person.alias} size={36} />
         <div className="min-w-0 flex-1">
           <div className="flex items-center gap-2">
-            <span className="truncate font-semibold">{person.displayName}</span>
+            <span className="truncate font-semibold"><Name name={person.displayName} alias={person.alias} /></span>
             {person.sample && <SampleTag />}
             {showAccount && person.account && <AccountChip email={person.account} />}
             {loop?.decayLabel && active && <span className="hidden shrink-0 text-[12px] text-warn md:inline">{loop.decayLabel}</span>}
